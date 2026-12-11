@@ -28,6 +28,7 @@ import {
   Sun,
   Trash2,
   Type,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -85,6 +86,7 @@ import { HeroCustomizer } from './HeroCustomizer';
 import type { LegalPageId } from './LegalPagesView';
 import { LogoCustomizer } from './LogoCustomizer';
 import { NoteEditor } from './NoteEditor';
+import { NoteImportPanel } from './NoteImportPanel';
 
 export type AdminTab = 'notes' | 'editor' | 'stats' | 'settings';
 
@@ -170,6 +172,7 @@ export function AdminDashboard({
     [onTabChange]
   );
   const [editingNote, setEditingNote] = useState<Note | null>(initialEditNote || null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [adminNotesQuery, setAdminNotesQuery] = useState<string>('');
   const [adminNotesSort, setAdminNotesSort] = useState<'newest' | 'oldest'>('newest');
   const [adminNotesStatusFilter, setAdminNotesStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
@@ -1381,7 +1384,10 @@ export function AdminDashboard({
       {/* Parent Navigation Menus — Compact Responsive & Sticky Floating Auto-Hide */}
       <AdminFloatingMenu
         tab={tab}
-        onSelectTab={setTab}
+        onSelectTab={(nextTab) => {
+          if (nextTab === 'notes') setImportModalOpen(false);
+          setTab(nextTab);
+        }}
         notesCount={notes.length}
         isEditingNote={Boolean(editingNote)}
         en={en}
@@ -1631,24 +1637,58 @@ export function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 1: NOTES TABLE */}
-      {tab === 'notes' && (
+      {/* TAB 1: NOTES TABLE OR INLINE IMPORTER */}
+      {tab === 'notes' && importModalOpen ? (
+        <NoteImportPanel
+          onBack={() => setImportModalOpen(false)}
+          existingNotes={notes}
+          siteConfig={config.site}
+          defaultAuthor={config.site.author}
+          language={config.site.language}
+          isDark={isDark}
+          storage={storage}
+          en={en}
+          onBatchComplete={async (importedNotes) => {
+            const refreshedNotes = (await onNotesChanged()) || notes;
+            void syncFrontpageNow(refreshedNotes, false);
+            if (config.storageMode === 'github' && session.githubToken) {
+              void storage.syncSeoFilesToGitHub(refreshedNotes).catch(() => {});
+            }
+            setStatusMessage(
+              en
+                ? `Imported ${importedNotes.length} article(s) successfully.`
+                : `${importedNotes.length} artikel berhasil diimpor ke database.`
+            );
+            setAdminNotesPage(1);
+          }}
+        />
+      ) : tab === 'notes' && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">
           {notes.length === 0 ? (
             <div className="p-10 text-center">
               <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                 {en ? 'No notes saved yet.' : 'Belum ada catatan tersimpan.'}
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingNote(null);
-                  setTab('editor');
-                }}
-                className="mt-4 px-4 py-2 text-xs font-semibold rounded-lg ml-cta-btn"
-              >
-                {en ? 'Create First Note' : 'Buat Catatan Pertama'}
-              </button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingNote(null);
+                    setTab('editor');
+                  }}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg ml-cta-btn"
+                >
+                  {en ? 'Create First Note' : 'Buat Catatan Pertama'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{en ? 'IMPORT' : 'IMPORT'}</span>
+                </button>
+              </div>
             </div>
           ) : (
               <>
@@ -1726,6 +1766,20 @@ export function AdminDashboard({
                           {en ? 'Oldest' : 'Terlama'}
                         </button>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setImportModalOpen(true)}
+                        title={
+                          en
+                            ? 'Import 1 or 100+ articles (JSON / Markdown)'
+                            : 'Impor 1 hingga 100+ artikel sekaligus atau bertahap (JSON / Markdown)'
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold tracking-wide rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-[var(--ml-accent-text)]" />
+                        <span>IMPORT</span>
+                      </button>
                     </div>
                   </div>
 
