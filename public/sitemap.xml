@@ -1,77 +1,92 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>/</loc>
+    <loc>https://wikan.web.id/</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>/tags</loc>
+    <loc>https://wikan.web.id/tags</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>/about</loc>
+    <loc>https://wikan.web.id/about</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>/privacy</loc>
+    <loc>https://wikan.web.id/privacy</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>/terms</loc>
+    <loc>https://wikan.web.id/terms</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>/disclaimer</loc>
+    <loc>https://wikan.web.id/disclaimer</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>/contact</loc>
+    <loc>https://wikan.web.id/contact</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>/guide</loc>
+    <loc>https://wikan.web.id/guide</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>/seo</loc>
+    <loc>https://wikan.web.id/seo</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>/note/arsitektur-zero-database-mind-log</loc>
+    <loc>https://wikan.web.id/note/tahun-2035-pencari-kerja-yang-akan-aman</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>/note/panduan-enkripsi-parsial-aes-gcm</loc>
+    <loc>https://wikan.web.id/note/suboccipital-muscle-tension-pada-programmer</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>/note/optimasi-seo-dan-jsonld-catatan-teknis</loc>
+    <loc>https://wikan.web.id/note/road-map-anak-agar-survive-di-tahun-2035-2037</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>/note/workflow-smart-paste-whatsapp-dan-ai</loc>
+    <loc>https://wikan.web.id/note/obati-jiwa-yang-lelah-musik-blues</loc>
+    <lastmod>2026-12-09</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>/note/kustomisasi-palet-warna-dan-identitas-mind-log</loc>
+    <loc>https://wikan.web.id/note/hello-world</loc>
+    <lastmod>2026-12-09</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>/note/kompresi-gambar-webp-otomatis-di-browser</loc>
+    <loc>https://wikan.web.id/note/niatnya-biar-praktis-malah-bikin-pusing-ironi-developer</loc>
+    <lastmod>2026-12-09</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
