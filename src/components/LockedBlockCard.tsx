@@ -21,7 +21,10 @@ export function LockedBlockCard({ block, language = 'id-ID' }: LockedBlockCardPr
   const en = isEnglishLang(language);
   const rawHint = (block.hint || '').trim();
   const displayHint =
-    !rawHint || rawHint === 'Kredensial / Bagian Sensitif'
+    !rawHint ||
+    rawHint === 'Kredensial / Bagian Sensitif' ||
+    rawHint === 'Konten Terenkripsi' ||
+    rawHint === 'Bagian Terkunci'
       ? en
         ? 'Locked Section'
         : 'Bagian Terkunci'
@@ -37,7 +40,7 @@ export function LockedBlockCard({ block, language = 'id-ID' }: LockedBlockCardPr
     setUnlocking(true);
     setErrorMsg(null);
     try {
-      const plain = await decryptSecretText(block.payload, password);
+      const plain = await decryptSecretText(block.payload, password, en);
       setDecryptedText(plain);
       setPassword('');
     } catch (err) {

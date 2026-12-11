@@ -100,7 +100,10 @@ export interface WorkerSyncCheckResult {
   errorDetail?: string;
 }
 
-export async function checkWorkerSyncStatus(workerUrl: string): Promise<WorkerSyncCheckResult> {
+export async function checkWorkerSyncStatus(
+  workerUrl: string,
+  en = false
+): Promise<WorkerSyncCheckResult> {
   const clean = normalizeWorkerUrl(workerUrl);
   if (!clean) {
     return {
@@ -108,7 +111,7 @@ export async function checkWorkerSyncStatus(workerUrl: string): Promise<WorkerSy
       reason: 'unreachable',
       remoteVersion: null,
       expectedVersion: EXPECTED_WORKER_VERSION,
-      errorDetail: 'Worker URL kosong',
+      errorDetail: en ? 'Worker URL is empty' : 'Worker URL kosong',
     };
   }
 
@@ -150,8 +153,9 @@ export async function checkWorkerSyncStatus(workerUrl: string): Promise<WorkerSy
         reason: 'unreachable',
         remoteVersion: null,
         expectedVersion: EXPECTED_WORKER_VERSION,
-        errorDetail:
-          'Endpoint mengembalikan HTML (bukan JSON Worker). Periksa apakah URL Worker sudah memakai https:// dan mengarah ke *.workers.dev',
+        errorDetail: en
+          ? 'Endpoint returned HTML (not Worker JSON). Verify your Worker URL starts with https:// and points to *.workers.dev'
+          : 'Endpoint mengembalikan HTML (bukan JSON Worker). Periksa apakah URL Worker sudah memakai https:// dan mengarah ke *.workers.dev',
       };
     }
 

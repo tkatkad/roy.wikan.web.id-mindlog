@@ -31,39 +31,43 @@ interface SnippetPreset {
   bodyCode?: string;
 }
 
-const SNIPPET_PRESETS: SnippetPreset[] = [
-  {
-    id: 'gsc',
-    label: 'Google Search Console',
-    target: 'head',
-    headCode: `<!-- Google Search Console Verification -->\n<meta name="google-site-verification" content="KODE_VERIFIKASI_GOOGLE_ANDA" />`,
-  },
-  {
-    id: 'ga4',
-    label: 'Google Analytics (GA4)',
-    target: 'head',
-    headCode: `<!-- Google tag (gtag.js) -->\n<script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>\n<script>\n  window.dataLayer = window.dataLayer || [];\n  function gtag(){dataLayer.push(arguments);}\n  gtag('js', new Date());\n  gtag('config', 'G-XXXXXXXXXX');\n</script>`,
-  },
-  {
-    id: 'gtm',
-    label: 'Google Tag Manager',
-    target: 'both',
-    headCode: `<!-- Google Tag Manager -->\n<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\nnew Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],\nj=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=\n'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);\n})(window,document,'script','dataLayer','GTM-XXXXXXX');</script>\n<!-- End Google Tag Manager -->`,
-    bodyCode: `<!-- Google Tag Manager (noscript) -->\n<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-XXXXXXX"\nheight="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>\n<!-- End Google Tag Manager (noscript) -->`,
-  },
-  {
-    id: 'adsense',
-    label: 'Google AdSense',
-    target: 'head',
-    headCode: `<!-- Google AdSense -->\n<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX" crossorigin="anonymous"></script>`,
-  },
-  {
-    id: 'cf-analytics',
-    label: 'Cloudflare Web Analytics',
-    target: 'body',
-    bodyCode: `<!-- Cloudflare Web Analytics -->\n<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "TOKEN_CLOUDFLARE_ANDA"}'></script>`,
-  },
-];
+function getSnippetPresets(en: boolean): SnippetPreset[] {
+  const gscPlaceholder = en ? 'YOUR_GOOGLE_VERIFICATION_CODE' : 'KODE_VERIFIKASI_GOOGLE_ANDA';
+  const cfTokenPlaceholder = en ? 'YOUR_CLOUDFLARE_TOKEN' : 'TOKEN_CLOUDFLARE_ANDA';
+  return [
+    {
+      id: 'gsc',
+      label: 'Google Search Console',
+      target: 'head',
+      headCode: `<!-- Google Search Console Verification -->\n<meta name="google-site-verification" content="${gscPlaceholder}" />`,
+    },
+    {
+      id: 'ga4',
+      label: 'Google Analytics (GA4)',
+      target: 'head',
+      headCode: `<!-- Google tag (gtag.js) -->\n<script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>\n<script>\n  window.dataLayer = window.dataLayer || [];\n  function gtag(){dataLayer.push(arguments);}\n  gtag('js', new Date());\n  gtag('config', 'G-XXXXXXXXXX');\n</script>`,
+    },
+    {
+      id: 'gtm',
+      label: 'Google Tag Manager',
+      target: 'both',
+      headCode: `<!-- Google Tag Manager -->\n<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\nnew Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],\nj=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=\n'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);\n})(window,document,'script','dataLayer','GTM-XXXXXXX');</script>\n<!-- End Google Tag Manager -->`,
+      bodyCode: `<!-- Google Tag Manager (noscript) -->\n<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-XXXXXXX"\nheight="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>\n<!-- End Google Tag Manager (noscript) -->`,
+    },
+    {
+      id: 'adsense',
+      label: 'Google AdSense',
+      target: 'head',
+      headCode: `<!-- Google AdSense -->\n<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX" crossorigin="anonymous"></script>`,
+    },
+    {
+      id: 'cf-analytics',
+      label: 'Cloudflare Web Analytics',
+      target: 'body',
+      bodyCode: `<!-- Cloudflare Web Analytics -->\n<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${cfTokenPlaceholder}"}'></script>`,
+    },
+  ];
+}
 
 function appendSnippet(existing: string, addition: string): string {
   const cleanExisting = existing.trim();
@@ -280,7 +284,7 @@ export function CustomSnippetsTab({
               {en ? 'Quick Template Presets (Click to Insert):' : 'Template Cepat (Klik untuk Sisipkan):'}
             </p>
             <div className="flex flex-wrap gap-2">
-              {SNIPPET_PRESETS.map((preset) => (
+              {getSnippetPresets(en).map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
@@ -342,7 +346,11 @@ export function CustomSnippetsTab({
             onChange={(e) =>
               updateForm((p) => ({ ...p, headHtml: e.target.value }))
             }
-            placeholder={`<!-- Contoh: Google Search Console & Google Analytics -->\n<meta name="google-site-verification" content="..." />\n<script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>`}
+            placeholder={
+              en
+                ? `<!-- Example: Google Search Console & Google Analytics -->\n<meta name="google-site-verification" content="..." />\n<script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>`
+                : `<!-- Contoh: Google Search Console & Google Analytics -->\n<meta name="google-site-verification" content="..." />\n<script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>`
+            }
             className="w-full p-3.5 text-xs font-mono leading-relaxed rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
           />
 
@@ -426,7 +434,11 @@ export function CustomSnippetsTab({
             onChange={(e) =>
               updateForm((p) => ({ ...p, bodyHtml: e.target.value }))
             }
-            placeholder={`<!-- Contoh: GTM noscript atau script footer -->\n<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "..."}'></script>`}
+            placeholder={
+              en
+                ? `<!-- Example: GTM noscript or footer analytics script -->\n<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "..."}'></script>`
+                : `<!-- Contoh: GTM noscript atau script footer -->\n<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "..."}'></script>`
+            }
             className="w-full p-3.5 text-xs font-mono leading-relaxed rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
           />
 

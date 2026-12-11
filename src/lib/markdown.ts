@@ -77,8 +77,13 @@ export function countLockedBlocks(contentMd: string): number {
   return splitContentSegments(contentMd).filter((s) => s.type === 'locked').length;
 }
 
-export function buildLockedBlockMarkup(id: string, hint: string, encryptedPayload: string): string {
-  const safeHint = hint.replace(/"/g, "'").trim() || 'Bagian Terenkripsi';
+export function buildLockedBlockMarkup(
+  id: string,
+  hint: string,
+  encryptedPayload: string,
+  en = false
+): string {
+  const safeHint = hint.replace(/"/g, "'").trim() || (en ? 'Encrypted Section' : 'Bagian Terenkripsi');
   const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '') || `sec-${Date.now().toString(36)}`;
   return `:::locked{id="${safeHint ? safeId : 'sec'}" hint="${safeHint}" v="1"}\n${encryptedPayload}\n:::`;
 }
@@ -461,7 +466,8 @@ export function suggestSmartTagsFromContent(
   title: string,
   contentMd: string,
   maxTags = 3,
-  preferredSiteTags: string[] = []
+  preferredSiteTags: string[] = [],
+  en = false
 ): string[] {
   const publicMd = splitContentSegments(contentMd || '')
     .filter((seg) => seg.type === 'markdown')
@@ -572,7 +578,7 @@ export function suggestSmartTagsFromContent(
   }
 
   if (picked.length === 0) {
-    return ['catatan'];
+    return [en ? 'notes' : 'catatan'];
   }
   return picked.slice(0, maxTags);
 }
@@ -736,7 +742,11 @@ export function pickBestFeaturedImage(
 /**
  * Parser & Serializer Markdown + YAML Frontmatter untuk Mode A (GitHub Repo Only)
  */
-export function parseMarkdownWithFrontmatter(rawFile: string, fallbackSlug = ''): Note {
+export function parseMarkdownWithFrontmatter(
+  rawFile: string,
+  fallbackSlug = '',
+  en = false
+): Note {
   const normalized = rawFile.replace(/\r\n/g, '\n');
   const fmMatch = normalized.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
 
@@ -777,7 +787,7 @@ export function parseMarkdownWithFrontmatter(rawFile: string, fallbackSlug = '')
     }
   }
 
-  const title = meta.title || fallbackSlug || 'Catatan Tanpa Judul';
+  const title = meta.title || fallbackSlug || (en ? 'Untitled Note' : 'Catatan Tanpa Judul');
   const slug = meta.slug || fallbackSlug || slugifyTitle(title);
   const status: NoteStatus = meta.status === 'draft' ? 'draft' : 'published';
   const lockedCount = countLockedBlocks(body);

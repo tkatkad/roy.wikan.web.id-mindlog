@@ -98,7 +98,10 @@ export function AdSenseComplianceTab({
     [previewConfig, notes]
   );
 
-  const adsTxtContent = useMemo(() => generateAdsTxt(form.publisherId), [form.publisherId]);
+  const adsTxtContent = useMemo(
+    () => generateAdsTxt(form.publisherId, en),
+    [form.publisherId, en]
+  );
   const parsedPub = useMemo(() => normalizePublisherId(form.publisherId), [form.publisherId]);
 
   const passedCount = auditItems.filter((i) => i.status === 'pass').length;

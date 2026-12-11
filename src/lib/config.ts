@@ -8,6 +8,7 @@ import {
   DEFAULT_HERO_TITLE_ID,
   DEFAULT_SITE_DESC_EN,
   DEFAULT_SITE_DESC_ID,
+  isEnglishLang,
   normalizeSiteLanguage,
 } from './i18n';
 import {
@@ -689,6 +690,7 @@ export async function syncWorkspaceConfigJs(
     return { written: false };
   }
 
+  const en = isEnglishLang(cfg.site.language);
   const content = exportConfigJsContent(cfg);
   if (!options?.force && lastSyncedWorkspaceConfigContent === content) {
     return { written: true, skipped: true };
@@ -707,7 +709,11 @@ export async function syncWorkspaceConfigJs(
       const errBody = (await res.json().catch(() => ({}))) as { error?: string };
       return {
         written: false,
-        error: errBody.error || `Gagal memperbarui public/config.js (${res.status})`,
+        error:
+          errBody.error ||
+          (en
+            ? `Failed to update public/config.js (${res.status})`
+            : `Gagal memperbarui public/config.js (${res.status})`),
       };
     }
     lastSyncedWorkspaceConfigContent = content;
@@ -715,7 +721,12 @@ export async function syncWorkspaceConfigJs(
   } catch (err) {
     return {
       written: false,
-      error: err instanceof Error ? err.message : 'Gagal terhubung ke dev server.',
+      error:
+        err instanceof Error
+          ? err.message
+          : en
+          ? 'Failed to connect to the dev server.'
+          : 'Gagal terhubung ke dev server.',
     };
   }
 }

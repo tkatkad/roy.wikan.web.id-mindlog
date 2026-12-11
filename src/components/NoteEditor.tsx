@@ -234,7 +234,7 @@ export function NoteEditor({
         setSlug(slugifyTitle(title));
       }
       if (tags.length === 0 && (title.trim() || contentMd.trim())) {
-        setTags(suggestSmartTagsFromContent(title, contentMd, 3, existingTags));
+        setTags(suggestSmartTagsFromContent(title, contentMd, 3, existingTags, en));
       }
     }
   };
@@ -325,9 +325,9 @@ export function NoteEditor({
 
     setEncrypting(true);
     try {
-      const encrypted = await encryptSecretText(lockPlainText, lockPassword);
+      const encrypted = await encryptSecretText(lockPlainText, lockPassword, en);
       const id = `sec-${Date.now().toString(36)}`;
-      const markup = `\n${buildLockedBlockMarkup(id, lockHintLabel, encrypted)}\n`;
+      const markup = `\n${buildLockedBlockMarkup(id, lockHintLabel, encrypted, en)}\n`;
       insertAtCursor(markup, lockSelectionRange || undefined);
       setLockModalOpen(false);
       setLockPlainText('');
@@ -353,8 +353,9 @@ export function NoteEditor({
       cleanAndFormatText(formatRawText, formatMode, {
         stripWaHeaders,
         unwrapLines,
+        en,
       }),
-    [formatRawText, formatMode, stripWaHeaders, unwrapLines]
+    [formatRawText, formatMode, stripWaHeaders, unwrapLines, en]
   );
 
   const handleOpenFormatModal = (prefillClip?: string) => {
@@ -479,7 +480,7 @@ export function NoteEditor({
     setFeedback(null);
     try {
       for (const file of fileArr) {
-        const compressed = await compressImageToWebP(file);
+        const compressed = await compressImageToWebP(file, { en });
         const uploadedUrl = await storage.uploadImage(compressed);
         uploadedDimensionsRef.current.set(uploadedUrl, {
           width: compressed.width,
@@ -552,7 +553,7 @@ export function NoteEditor({
     const result = cleanAndFormatText(
       pasteHint.rawClip,
       pasteHint.source === 'whatsapp' ? 'whatsapp' : pasteHint.source === 'ai' ? 'ai' : 'cleanup',
-      { stripWaHeaders: true }
+      { stripWaHeaders: true, en }
     );
 
     setUndoSnapshot(contentMd);
@@ -702,7 +703,7 @@ export function NoteEditor({
 
     const activeTags =
       editorExperienceMode === 'newbie' && tags.length === 0
-        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags)
+        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags, en)
         : tags;
     const activeSummary = summary.trim() || extractPublicExcerpt(contentMd, 115);
 
@@ -828,7 +829,7 @@ export function NoteEditor({
             .filter(Boolean)
         : [];
       const finalTags = isNewbie
-        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags)
+        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags, en)
         : Array.from(new Set([...tags, ...pendingTags]));
 
       const finalSummary = isNewbie
@@ -1283,7 +1284,7 @@ export function NoteEditor({
             {coverImage.trim() ? (
               <img
                 src={coverImage.trim()}
-                alt={title || 'Cover preview'}
+                alt={title || (en ? 'Cover preview' : 'Pratinjau sampul')}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />

@@ -57,12 +57,20 @@ async function deriveAesKey(password: string, salt: Uint8Array, usages: KeyUsage
   );
 }
 
-export async function encryptSecretText(plaintext: string, password: string): Promise<string> {
+export async function encryptSecretText(
+  plaintext: string,
+  password: string,
+  en = false
+): Promise<string> {
   if (!password || password.length < 4) {
-    throw new Error('Password gembok minimal 4 karakter.');
+    throw new Error(
+      en ? 'Lock password must be at least 4 characters.' : 'Password gembok minimal 4 karakter.'
+    );
   }
   if (!plaintext.trim()) {
-    throw new Error('Konten yang akan dikunci tidak boleh kosong.');
+    throw new Error(
+      en ? 'Content to lock cannot be empty.' : 'Konten yang akan dikunci tidak boleh kosong.'
+    );
   }
 
   const salt = window.crypto.getRandomValues(new Uint8Array(16));
@@ -83,16 +91,26 @@ export async function encryptSecretText(plaintext: string, password: string): Pr
   return `${ENCRYPTED_PREFIX}${toBase64(salt)}:${toBase64(iv)}:${toBase64(cipherBytes)}`;
 }
 
-export async function decryptSecretText(payload: string, password: string): Promise<string> {
+export async function decryptSecretText(
+  payload: string,
+  password: string,
+  en = false
+): Promise<string> {
   const trimmed = payload.trim();
   if (!trimmed.startsWith(ENCRYPTED_PREFIX)) {
-    throw new Error('Format blok terenkripsi tidak dikenali.');
+    throw new Error(
+      en ? 'Unrecognized encrypted block format.' : 'Format blok terenkripsi tidak dikenali.'
+    );
   }
 
   const body = trimmed.slice(ENCRYPTED_PREFIX.length);
   const parts = body.split(':');
   if (parts.length !== 3) {
-    throw new Error('Payload terenkripsi rusak atau tidak lengkap.');
+    throw new Error(
+      en
+        ? 'Encrypted payload is corrupted or incomplete.'
+        : 'Payload terenkripsi rusak atau tidak lengkap.'
+    );
   }
 
   const [saltB64, ivB64, cipherB64] = parts;
@@ -113,7 +131,11 @@ export async function decryptSecretText(payload: string, password: string): Prom
     );
     return new TextDecoder().decode(plainBuffer);
   } catch {
-    throw new Error('Password salah atau data telah dimodifikasi.');
+    throw new Error(
+      en
+        ? 'Incorrect password or data has been modified.'
+        : 'Password salah atau data telah dimodifikasi.'
+    );
   }
 }
 
