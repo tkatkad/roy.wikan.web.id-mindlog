@@ -795,6 +795,12 @@ function rewriteHtmlWithMeta(htmlResponse, meta) {
       : '';
 
   const jsonLdString = JSON.stringify(buildEdgeJsonLd(meta)).replace(/</g, '\\u003c');
+  const initialNotesScript =
+    Array.isArray(meta.initialNotes) && meta.initialNotes.length > 0
+      ? `<script id="devlog-initial-notes">window.__DEVLOG_INITIAL_NOTES__=${JSON.stringify(
+          meta.initialNotes
+        ).replace(/</g, '\\u003c')};</script>`
+      : '';
 
   return new HTMLRewriter()
     .on('html', {
@@ -937,6 +943,9 @@ function rewriteHtmlWithMeta(htmlResponse, meta) {
     })
     .on('head', {
       element(el) {
+        if (initialNotesScript) {
+          el.append(`\n    ${initialNotesScript}\n`, { html: true });
+        }
         if (articleTagsHtml) {
           el.append(`\n    ${articleTagsHtml}\n`, { html: true });
         }

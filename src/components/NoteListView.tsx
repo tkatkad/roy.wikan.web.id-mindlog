@@ -126,6 +126,18 @@ export function NoteListView({
   );
 
   const feedSectionRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const [hasUserScrolled, setHasUserScrolled] = useState(false);
+  const hasUserScrolledRef = useRef(false);
+  const [revealedSlugs, setRevealedSlugs] = useState<Set<string>>(() => new Set());
+  const revealedSlugsRef = useRef<Set<string>>(revealedSlugs);
+  revealedSlugsRef.current = revealedSlugs;
+  const [activeFlowSlug, setActiveFlowSlug] = useState<string | null>(null);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
   const handleScrollToFeed = () => {
     feedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -144,6 +156,141 @@ export function NoteListView({
   const safePage = Math.min(currentPage, totalPages);
   const startIdx = (safePage - 1) * pageSize;
   const paginatedNotes = filteredNotes.slice(startIdx, startIdx + pageSize);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setPrefersReducedMotion(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Tetap statis saat first load; baru aktif "hidup mengalir" setelah user scroll
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let rafId = 0;
+
+    const updateActiveFlowCard = () => {
+      if (prefersReducedMotion) {
+        setActiveFlowSlug(null);
+        return;
+      }
+      const focalY = window.innerHeight * 0.4;
+      let bestSlug: string | null = null;
+      let bestDist = Number.POSITIVE_INFINITY;
+
+      cardRefs.current.forEach((el, slug) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom < 40 || rect.top > window.innerHeight - 20) return;
+        const centerY = rect.top + rect.height / 2;
+        const dist = Math.abs(centerY - focalY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestSlug = slug;
+        }
+      });
+
+      setActiveFlowSlug((prev) => (prev === bestSlug ? prev : bestSlug));
+    };
+
+    const activateFlowOnScroll = () => {
+      if (window.scrollY > 10) {
+        if (!hasUserScrolledRef.current) {
+          hasUserScrolledRef.current = true;
+          const visibleNow: string[] = [];
+          cardRefs.current.forEach((el, slug) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.top < window.innerHeight - 12) {
+              visibleNow.push(slug);
+            }
+          });
+          if (visibleNow.length > 0) {
+            setRevealedSlugs((prev) => {
+              const next = new Set(prev);
+              for (const s of visibleNow) next.add(s);
+              return next;
+            });
+          }
+          setHasUserScrolled(true);
+        }
+
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(updateActiveFlowCard);
+      }
+    };
+
+    window.addEventListener('scroll', activateFlowOnScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', activateFlowOnScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [prefersReducedMotion]);
+
+  // Saat daftar hasil filter/halaman berubah setelah user scroll, pastikan kartu di viewport langsung tampil dan sisanya mengalir via IntersectionObserver
+  useEffect(() => {
+    if (!hasUserScrolled || prefersReducedMotion || typeof window === 'undefined') return;
+
+    const visibleNow: string[] = [];
+    cardRefs.current.forEach((el, slug) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < window.innerHeight - 12 && !revealedSlugsRef.current.has(slug)) {
+        visibleNow.push(slug);
+      }
+    });
+    if (visibleNow.length > 0) {
+      setRevealedSlugs((prev) => {
+        const next = new Set(prev);
+        for (const s of visibleNow) next.add(s);
+        return next;
+      });
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setRevealedSlugs(new Set(paginatedNotes.map((n) => n.slug)));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const newlyVisible: string[] = [];
+        for (const entry of entries) {
+          if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight - 12) {
+            const slug = (entry.target as HTMLElement).dataset.noteSlug;
+            if (slug) {
+              newlyVisible.push(slug);
+              observer.unobserve(entry.target);
+            }
+          }
+        }
+        if (newlyVisible.length > 0) {
+          setRevealedSlugs((prev) => {
+            let changed = false;
+            const next = new Set(prev);
+            for (const s of newlyVisible) {
+              if (!next.has(s)) {
+                next.add(s);
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
+      },
+      {
+        threshold: 0.05,
+        rootMargin: '0px 0px -20px 0px',
+      }
+    );
+
+    cardRefs.current.forEach((el) => {
+      const slug = el.dataset.noteSlug;
+      if (slug && !revealedSlugsRef.current.has(slug) && !visibleNow.includes(slug)) {
+        observer.observe(el);
+      }
+    });
+
+    return () => observer.disconnect();
+  }, [hasUserScrolled, prefersReducedMotion, paginatedNotes]);
 
   const buildListPageHref = (page: number): string => {
     const prefix = resolveSitePathPrefix(config.site.baseUrl);
@@ -287,7 +434,7 @@ export function NoteListView({
 
       {/* Notes Feed */}
       <div ref={feedSectionRef} className="scroll-mt-20" />
-      {loading ? (
+      {loading && notes.length === 0 ? (
         <div className="space-y-4">
           {[1, 2, 3].map((i) => (
             <div
@@ -325,11 +472,51 @@ export function NoteListView({
       ) : (
         <>
           <div className="divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
-            {paginatedNotes.map((note) => {
+            {paginatedNotes.map((note, idx) => {
               const thumbnailUrl = extractNoteThumbnail(note);
               const noteHref = buildNoteHref(note.slug, config.site.baseUrl);
+              const flowEnabled = hasUserScrolled && !prefersReducedMotion;
+              const isRevealed = !flowEnabled || revealedSlugs.has(note.slug);
+              const isFlowActive = flowEnabled && activeFlowSlug === note.slug;
+
               return (
-                <article key={note.slug} className="py-7 first:pt-6 last:pb-6 group">
+                <article
+                  key={note.slug}
+                  data-note-slug={note.slug}
+                  ref={(el) => {
+                    if (el) {
+                      cardRefs.current.set(note.slug, el);
+                    } else {
+                      cardRefs.current.delete(note.slug);
+                    }
+                  }}
+                  style={
+                    flowEnabled && !isRevealed
+                      ? { transitionDelay: `${Math.min(idx % 4, 3) * 45}ms` }
+                      : undefined
+                  }
+                  className={`relative py-7 first:pt-6 last:pb-6 group ${
+                    flowEnabled
+                      ? 'transition-[opacity,transform,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] px-3 -mx-3 rounded-xl'
+                      : ''
+                  } ${
+                    isRevealed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-5'
+                  } ${
+                    isFlowActive
+                      ? 'bg-[var(--ml-accent-soft)]/45 dark:bg-[var(--ml-accent-soft)]/35'
+                      : ''
+                  }`}
+                >
+                  {flowEnabled && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute left-0 top-6 bottom-6 w-[3px] rounded-full bg-[var(--ml-accent)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isFlowActive
+                          ? 'opacity-100 scale-y-100'
+                          : 'opacity-0 scale-y-50 group-hover:opacity-70 group-hover:scale-y-90'
+                      }`}
+                    />
+                  )}
                   <a
                     href={noteHref}
                     onClick={(e) => {
@@ -338,16 +525,32 @@ export function NoteListView({
                         onOpenNote(note.slug);
                       }
                     }}
-                    className="w-full text-left block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)] rounded-lg"
+                    className={`w-full text-left block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)] rounded-lg ${
+                      flowEnabled
+                        ? 'transition-transform duration-300 ease-out group-hover:translate-x-1'
+                        : ''
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-4 sm:gap-6">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-3">
-                          <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 group-hover:text-[var(--ml-accent-text)] transition-colors">
+                          <h2
+                            className={`text-xl sm:text-2xl font-display font-bold tracking-tight transition-colors ${
+                              isFlowActive
+                                ? 'text-[var(--ml-accent-text)]'
+                                : 'text-slate-900 dark:text-slate-50 group-hover:text-[var(--ml-accent-text)]'
+                            }`}
+                          >
                             {note.title}
                           </h2>
                           {!thumbnailUrl && (
-                            <ArrowUpRight className="w-5 h-5 text-slate-400 group-hover:text-[var(--ml-accent-text)] shrink-0 mt-1 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                            <ArrowUpRight
+                              className={`w-5 h-5 shrink-0 mt-1 transition-transform duration-300 ${
+                                isFlowActive
+                                  ? 'text-[var(--ml-accent-text)] translate-x-0.5 -translate-y-0.5'
+                                  : 'text-slate-400 group-hover:text-[var(--ml-accent-text)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5'
+                              }`}
+                            />
                           )}
                         </div>
 

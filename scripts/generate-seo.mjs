@@ -848,6 +848,14 @@ function applySeoToHtml(templateHtml, meta, jsonLdObj, customSnippets = null) {
     }
   }
 
+  if (Array.isArray(meta.initialNotes) && meta.initialNotes.length > 0) {
+    const safeNotes = JSON.stringify(meta.initialNotes).replace(/</g, '\\u003c');
+    out = out.replace(
+      '</head>',
+      `    <script id="devlog-initial-notes">window.__DEVLOG_INITIAL_NOTES__=${safeNotes};</script>\n  </head>`
+    );
+  }
+
   return out;
 }
 
@@ -984,6 +992,27 @@ Sitemap: ${baseUrl}/sitemap.xml
   const frontpageMime = frontpageImg ? inferImageMimeType(frontpageImg) : '';
   const latestUpdatedIso = localNotes[0]?.updatedAt || new Date().toISOString();
 
+  const toPreloadCardNote = (n) => {
+    const inlineImg = !n.coverImage ? extractFirstPublicImage(n.contentMd) : '';
+    return {
+      id: n.id || n.slug,
+      slug: n.slug,
+      title: n.title,
+      summary: n.summary || markdownToSnippet(n.contentMd || '', 175),
+      contentMd: inlineImg ? `![](${inlineImg})` : '',
+      tags: Array.isArray(n.tags) ? n.tags : [],
+      status: n.status === 'draft' ? 'draft' : 'published',
+      hasLockedBlocks: Boolean(n.hasLockedBlocks),
+      lockedCount: Number(n.lockedCount || 0),
+      coverImage: n.coverImage || undefined,
+      coverDisplayMode: n.coverDisplayMode === 'card-og-only' ? 'card-og-only' : 'poster',
+      author: n.author || siteAuthor,
+      readingTimeMin: Number(n.readingTimeMin || 1),
+      createdAt: n.createdAt || n.updatedAt || new Date().toISOString(),
+      updatedAt: n.updatedAt || n.createdAt || new Date().toISOString(),
+    };
+  };
+
   let homeMeta = null;
   if (cfg.storageMode === 'd1' && workerUrl) {
     homeMeta = await tryFetchJson(
@@ -1010,6 +1039,12 @@ Sitemap: ${baseUrl}/sitemap.xml
       updatedTime: latestUpdatedIso,
       locale,
       shortLang,
+      initialNotes: localNotes.slice(0, 40).map(toPreloadCardNote),
+    };
+  } else if (!Array.isArray(homeMeta.initialNotes) && localNotes.length > 0) {
+    homeMeta = {
+      ...homeMeta,
+      initialNotes: localNotes.slice(0, 40).map(toPreloadCardNote),
     };
   }
 

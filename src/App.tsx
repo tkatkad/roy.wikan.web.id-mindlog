@@ -32,7 +32,11 @@ import {
   isPlainSpaClick,
   type SeoViewType,
 } from './lib/seo';
-import { StorageAdapter } from './lib/storage/adapter';
+import {
+  readCachedPublicNotes,
+  readInitialPreloadedNotes,
+  StorageAdapter,
+} from './lib/storage/adapter';
 import { buildFrontpageSocialCopy } from './lib/socialSeoCopy';
 import type { AdminSession, DevLogConfig, Note, NoteStatus } from './types/note';
 
@@ -144,11 +148,70 @@ function restoreStoredSession(): AdminSession {
   return { authenticated: false, method: 'passphrase' };
 }
 
+function isPreloadStubContent(contentMd: string): boolean {
+  const trimmed = (contentMd || '').trim();
+  if (!trimmed) return true;
+  return /^!\[\]\([^)]+\)$/.test(trimmed);
+}
+
+function resolveInitialSyncNotes(config: DevLogConfig): {
+  notes: Note[];
+  stubSlugs: Set<string>;
+} {
+  const ssrNotes = readInitialPreloadedNotes();
+  const cachedNotes = readCachedPublicNotes(config);
+  const stubSlugs = new Set<string>();
+
+  if (ssrNotes.length > 0) {
+    const cachedBySlug = new Map(cachedNotes.map((n) => [n.slug, n]));
+    const merged = ssrNotes.map((ssrNote) => {
+      const cached = cachedBySlug.get(ssrNote.slug);
+      if (
+        cached &&
+        cached.updatedAt === ssrNote.updatedAt &&
+        !isPreloadStubContent(cached.contentMd)
+      ) {
+        return {
+          ...ssrNote,
+          contentMd: cached.contentMd,
+          hasLockedBlocks: cached.hasLockedBlocks,
+          lockedCount: cached.lockedCount,
+        };
+      }
+      if (isPreloadStubContent(ssrNote.contentMd)) {
+        stubSlugs.add(ssrNote.slug);
+      }
+      return ssrNote;
+    });
+    return { notes: merged, stubSlugs };
+  }
+
+  if (cachedNotes.length > 0) {
+    for (const item of cachedNotes) {
+      if (isPreloadStubContent(item.contentMd)) {
+        stubSlugs.add(item.slug);
+      }
+    }
+    return { notes: cachedNotes, stubSlugs };
+  }
+
+  return { notes: [], stubSlugs };
+}
+
 export default function App() {
   const [config, setConfig] = useState<DevLogConfig>(() => getRuntimeConfig());
   const [session, setSession] = useState<AdminSession>(() => restoreStoredSession());
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialHydrationRef = useRef<{ notes: Note[]; stubSlugs: Set<string> } | null>(null);
+  if (!initialHydrationRef.current) {
+    initialHydrationRef.current = resolveInitialSyncNotes(config);
+  }
+  const [notes, setNotes] = useState<Note[]>(() => initialHydrationRef.current!.notes);
+  const [loading, setLoading] = useState<boolean>(
+    () => initialHydrationRef.current!.notes.length === 0
+  );
+  const stubSlugsRef = useRef<Set<string>>(initialHydrationRef.current.stubSlugs);
+  const notesCountRef = useRef<number>(initialHydrationRef.current.notes.length);
+  const [loadingNoteSlug, setLoadingNoteSlug] = useState<string | null>(null);
 
   const initial = useMemo(() => readInitialRoute(), []);
   const [activeRoute, setActiveRoute] = useState<ActiveRoute>(initial.route);
@@ -232,10 +295,17 @@ export default function App() {
     [config, session.githubToken, session.d1Token]
   );
 
+  useEffect(() => {
+    notesCountRef.current = notes.length;
+  }, [notes.length]);
+
   const loadNotes = useCallback(async (): Promise<Note[]> => {
-    setLoading(true);
+    if (notesCountRef.current === 0) {
+      setLoading(true);
+    }
     try {
       const list = await storage.listNotes(session.authenticated);
+      stubSlugsRef.current.clear();
       setNotes(list);
       return list;
     } catch (err) {
@@ -249,6 +319,49 @@ export default function App() {
   useEffect(() => {
     loadNotes();
   }, [loadNotes]);
+
+  // Pastikan detail artikel tetap termuat penuh jika user membuka stub card sebelum background listNotes selesai
+  useEffect(() => {
+    if (activeRoute !== 'note' || !activeSlug) {
+      setLoadingNoteSlug(null);
+      return;
+    }
+    const existing = notes.find((n) => n.slug === activeSlug);
+    const needsFullFetch = !existing || stubSlugsRef.current.has(activeSlug);
+    if (!needsFullFetch) {
+      setLoadingNoteSlug(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingNoteSlug(activeSlug);
+    (async () => {
+      try {
+        const fullNote = await storage.getNoteBySlug(activeSlug, session.authenticated);
+        if (cancelled) return;
+        stubSlugsRef.current.delete(activeSlug);
+        if (fullNote) {
+          setNotes((prev) => {
+            const idx = prev.findIndex((n) => n.slug === fullNote.slug);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = fullNote;
+              return next;
+            }
+            return [fullNote, ...prev];
+          });
+        }
+      } catch (err) {
+        console.warn('Gagal memuat detail catatan:', err);
+      } finally {
+        if (!cancelled) {
+          setLoadingNoteSlug((prev) => (prev === activeSlug ? null : prev));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRoute, activeSlug, notes, storage, session.authenticated]);
 
   useEffect(() => {
     let cancelled = false;
@@ -320,6 +433,12 @@ export default function App() {
     if (activeRoute !== 'note' || !activeSlug) return null;
     return notes.find((n) => n.slug === activeSlug) || null;
   }, [activeRoute, activeSlug, notes]);
+
+  const isCurrentNoteStubLoading = Boolean(
+    activeRoute === 'note' &&
+      activeSlug &&
+      (loadingNoteSlug === activeSlug || stubSlugsRef.current.has(activeSlug))
+  );
 
   const en = isEnglishLang(config.site.language);
 
@@ -604,7 +723,7 @@ export default function App() {
         )}
 
         {activeRoute === 'note' && (
-          currentNote ? (
+          currentNote && !isCurrentNoteStubLoading ? (
             <NoteDetailView
               config={config}
               note={currentNote}
@@ -623,7 +742,7 @@ export default function App() {
           ) : (
             <main className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center">
               <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
-                {loading
+                {loading || isCurrentNoteStubLoading
                   ? en
                     ? 'Loading note...'
                     : 'Memuat catatan...'
@@ -631,7 +750,7 @@ export default function App() {
                   ? 'Note not found'
                   : 'Catatan tidak ditemukan'}
               </h1>
-              {!loading && (
+              {!loading && !isCurrentNoteStubLoading && (
                 <>
                   <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                     {en

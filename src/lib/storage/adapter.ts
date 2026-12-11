@@ -20,6 +20,150 @@ import { generateRobotsTxt, generateSitemapXml } from '../seo';
 const LOCAL_NOTES_KEY = 'mindlog_local_notes_v2';
 const LOCAL_IMAGES_KEY = 'devlog_local_images_v1';
 const LOCAL_STATS_KEY = 'devlog_local_stats_v1';
+const PUBLIC_NOTES_CACHE_KEY = 'devlog_public_notes_cache_v1';
+
+declare global {
+  interface Window {
+    __DEVLOG_INITIAL_NOTES__?: unknown;
+  }
+}
+
+function buildPublicNotesCacheScope(config: DevLogConfig): string {
+  if (config.storageMode === 'd1' && config.d1.workerUrl.trim()) {
+    return `d1:${config.d1.workerUrl.trim().replace(/\/+$/, '')}`;
+  }
+  if (config.storageMode === 'github' && config.github.owner.trim() && config.github.repo.trim()) {
+    return `github:${config.github.owner.trim()}/${config.github.repo.trim()}`;
+  }
+  return 'local';
+}
+
+function coercePreloadedNote(raw: unknown): Note | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<Note>;
+  const slug = typeof item.slug === 'string' ? item.slug.trim() : '';
+  const title = typeof item.title === 'string' ? item.title.trim() : '';
+  if (!slug || !title) return null;
+
+  const contentMd = typeof item.contentMd === 'string' ? item.contentMd : '';
+  const detectedLocked = countLockedBlocks(contentMd);
+  const lockedCount = Math.max(
+    detectedLocked,
+    Number.isFinite(Number(item.lockedCount)) ? Math.max(0, Math.floor(Number(item.lockedCount))) : 0
+  );
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: typeof item.id === 'string' && item.id ? item.id : slug,
+    slug,
+    title,
+    summary: typeof item.summary === 'string' ? item.summary : '',
+    contentMd,
+    tags: Array.isArray(item.tags)
+      ? item.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : [],
+    status: item.status === 'draft' ? 'draft' : 'published',
+    hasLockedBlocks: Boolean(item.hasLockedBlocks) || lockedCount > 0,
+    lockedCount,
+    coverImage: typeof item.coverImage === 'string' ? item.coverImage : undefined,
+    coverDisplayMode:
+      item.coverDisplayMode === 'card-og-only' || item.coverDisplayMode === 'poster'
+        ? item.coverDisplayMode
+        : undefined,
+    author: typeof item.author === 'string' && item.author ? item.author : 'Penulis',
+    readingTimeMin:
+      Number.isFinite(Number(item.readingTimeMin)) && Number(item.readingTimeMin) >= 1
+        ? Math.floor(Number(item.readingTimeMin))
+        : 1,
+    createdAt: typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : nowIso,
+    updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : nowIso,
+  };
+}
+
+export function readInitialPreloadedNotes(): Note[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const rawList = window.__DEVLOG_INITIAL_NOTES__;
+    if (!Array.isArray(rawList) || rawList.length === 0) return [];
+    return rawList
+      .map(coercePreloadedNote)
+      .filter((n): n is Note => Boolean(n && n.status === 'published'))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  } catch {
+    return [];
+  }
+}
+
+export function readCachedPublicNotes(config: DevLogConfig): Note[] {
+  if (typeof window === 'undefined') return [];
+  const scope = buildPublicNotesCacheScope(config);
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_NOTES_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { scope?: string; notes?: unknown };
+      if (parsed && parsed.scope === scope && Array.isArray(parsed.notes)) {
+        const list = parsed.notes
+          .map(coercePreloadedNote)
+          .filter((n): n is Note => Boolean(n && n.status === 'published'))
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        if (list.length > 0) return list;
+      }
+    }
+    if (scope === 'local') {
+      const localRaw = window.localStorage.getItem(LOCAL_NOTES_KEY);
+      if (localRaw) {
+        const parsedLocal = JSON.parse(localRaw) as unknown;
+        if (Array.isArray(parsedLocal)) {
+          return parsedLocal
+            .map(coercePreloadedNote)
+            .filter((n): n is Note => Boolean(n && n.status === 'published'))
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        }
+      }
+    }
+  } catch {
+    // ignore storage read errors
+  }
+  return [];
+}
+
+export function writeCachedPublicNotes(config: DevLogConfig, notes: Note[]): void {
+  if (typeof window === 'undefined') return;
+  const scope = buildPublicNotesCacheScope(config);
+  const published = notes
+    .filter((n) => n.status === 'published')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 40);
+
+  try {
+    window.localStorage.setItem(
+      PUBLIC_NOTES_CACHE_KEY,
+      JSON.stringify({
+        scope,
+        updatedAt: new Date().toISOString(),
+        notes: published,
+      })
+    );
+  } catch {
+    // Fallback jika kuota localStorage penuh: simpan versi ringan tanpa body panjang
+    try {
+      const compact = published.map((n) => ({
+        ...n,
+        contentMd: '',
+      }));
+      window.localStorage.setItem(
+        PUBLIC_NOTES_CACHE_KEY,
+        JSON.stringify({
+          scope,
+          updatedAt: new Date().toISOString(),
+          notes: compact,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }
+}
 
 // Helper Base64 UTF-8 aman untuk GitHub Contents API
 function utf8ToBase64(str: string): string {
@@ -138,11 +282,14 @@ export class StorageAdapter {
       const combined = Array.from(mergedMap.values()).sort((a, b) =>
         b.updatedAt.localeCompare(a.updatedAt)
       );
+      writeCachedPublicNotes(this.config, combined);
       return includeDrafts ? combined : combined.filter((n) => n.status === 'published');
     }
     if (this.isD1Configured) {
       try {
-        return await this.listNotesFromD1(includeDrafts);
+        const notes = await this.listNotesFromD1(includeDrafts);
+        writeCachedPublicNotes(this.config, notes);
+        return notes;
       } catch (err) {
         console.warn('Gagal mengambil catatan dari Cloudflare D1, beralih ke cache lokal:', err);
       }
@@ -151,6 +298,7 @@ export class StorageAdapter {
       try {
         const notes = await this.listNotesFromGitHub();
         if (notes.length > 0) {
+          writeCachedPublicNotes(this.config, notes);
           return includeDrafts ? notes : notes.filter((n) => n.status === 'published');
         }
       } catch (err) {
@@ -158,6 +306,7 @@ export class StorageAdapter {
       }
     }
     const local = await this.listLocalNotes();
+    writeCachedPublicNotes(this.config, local);
     return includeDrafts ? local : local.filter((n) => n.status === 'published');
   }
 

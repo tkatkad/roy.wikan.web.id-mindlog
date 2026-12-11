@@ -12,7 +12,7 @@
  * ============================================================================
  */
 
-const WORKER_SCRIPT_VERSION = '2026-12-11.og-whatsapp-v3';
+const WORKER_SCRIPT_VERSION = '2026-12-11.frontpage-ssr-v4';
 
 const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran gambar Base64 di row D1 (~550 KB)
 const MAX_NOTE_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body JSON
@@ -268,6 +268,27 @@ function mapRowToNote(row) {
     readingTimeMin: Number(row.reading_time_min || 1),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function mapNoteToFrontpagePreloadCard(note) {
+  const inlineImg = !note.coverImage ? extractFirstPublicImageForSeoWorker(note.contentMd) : '';
+  return {
+    id: note.id || note.slug,
+    slug: note.slug,
+    title: note.title,
+    summary: note.summary || markdownToSnippetWorker(note.contentMd || '', 175),
+    contentMd: inlineImg ? `![](${inlineImg})` : '',
+    tags: Array.isArray(note.tags) ? note.tags : [],
+    status: note.status === 'draft' ? 'draft' : 'published',
+    hasLockedBlocks: Boolean(note.hasLockedBlocks),
+    lockedCount: Number(note.lockedCount || 0),
+    coverImage: note.coverImage || undefined,
+    coverDisplayMode: note.coverDisplayMode === 'card-og-only' ? 'card-og-only' : 'poster',
+    author: note.author || 'Developer Owner',
+    readingTimeMin: Number(note.readingTimeMin || 1),
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
   };
 }
 
@@ -1289,7 +1310,10 @@ export default {
         : env.DB.prepare("SELECT * FROM notes WHERE status = 'published' ORDER BY updated_at DESC");
 
       const { results } = await stmt.all();
-      return jsonResponse({ notes: (results || []).map(mapRowToNote) }, 200, request, env);
+      const extraHeaders = authorized
+        ? { 'Cache-Control': 'no-store' }
+        : { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=300' };
+      return jsonResponse({ notes: (results || []).map(mapRowToNote) }, 200, request, env, extraHeaders);
     }
 
     // 4. Detail Catatan berdasarkan Slug
@@ -2025,6 +2049,7 @@ export default {
             updatedTime: tagMatches[0]?.updatedAt || latestUpdatedIso,
             locale,
             shortLang,
+            initialNotes: publishedNotes.slice(0, 40).map(mapNoteToFrontpagePreloadCard),
             ...(customSnippetsForPage ? { customSnippets: customSnippetsForPage } : {}),
           },
           200,
@@ -2091,6 +2116,7 @@ export default {
 
       const customPage = staticPages[cleanPath];
       const canonicalUrl = cleanPath === '/' ? `${baseUrl}/` : `${baseUrl}${cleanPath}`;
+      const shouldIncludePreloadNotes = cleanPath === '/' || cleanPath === '/tags';
 
       return jsonResponse(
         {
@@ -2113,6 +2139,9 @@ export default {
           updatedTime: latestUpdatedIso,
           locale,
           shortLang,
+          ...(shouldIncludePreloadNotes
+            ? { initialNotes: publishedNotes.slice(0, 40).map(mapNoteToFrontpagePreloadCard) }
+            : {}),
           ...(customSnippetsForPage ? { customSnippets: customSnippetsForPage } : {}),
         },
         200,
