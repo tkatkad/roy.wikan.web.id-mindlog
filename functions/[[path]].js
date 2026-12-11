@@ -16,7 +16,10 @@ function stripLockedMarkdown(md) {
 }
 
 function stripOuterQuotes(val) {
-  let clean = String(val || '').trim().replace(/\s+/g, ' ');
+  let clean = String(val || '')
+    .replace(/<[^>]+>/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
   while (
     clean.length >= 2 &&
     ((clean.startsWith('"') && clean.endsWith('"')) ||
@@ -276,6 +279,7 @@ function markdownToSnippet(md, maxLen = 190) {
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^>\s?/gm, '')
     .replace(/[*_~>-]+/g, ' ')
@@ -285,6 +289,23 @@ function markdownToSnippet(md, maxLen = 190) {
   return clampSentence(plain, maxLen);
 }
 
+function extractFirstPublicImage(contentMd) {
+  const publicMd = stripLockedMarkdown(contentMd);
+  if (!publicMd) return '';
+  const mdImgRegex = /!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
+  let m;
+  while ((m = mdImgRegex.exec(publicMd)) !== null) {
+    const candidate = String(m[1] || '').trim();
+    if (candidate && !candidate.startsWith('data:')) return candidate;
+  }
+  const htmlImgRegex = /<img[^>]+src=["']([^"']+)["']/gi;
+  while ((m = htmlImgRegex.exec(publicMd)) !== null) {
+    const candidate = String(m[1] || '').trim();
+    if (candidate && !candidate.startsWith('data:')) return candidate;
+  }
+  return '';
+}
+
 function inferImageMimeType(url) {
   const clean = String(url || '').split(/[?#]/)[0].toLowerCase();
   if (clean.endsWith('.png')) return 'image/png';
@@ -292,7 +313,8 @@ function inferImageMimeType(url) {
   if (clean.endsWith('.gif')) return 'image/gif';
   if (clean.endsWith('.svg')) return 'image/svg+xml';
   if (clean.endsWith('.avif')) return 'image/avif';
-  return 'image/webp';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
 }
 
 function inferSquareDimFromUrl(url, fallbackIfFrontpage = false) {
@@ -446,10 +468,14 @@ async function resolveFallbackMeta(url, devlogCfg, workerUrl) {
                 tagText ? ` ${tagText}` : ''
               }`
             : `${note.title} — ${siteName}`;
-          const noteImg = resolveAbsImg(note.coverImage, baseUrl, workerUrl) || frontpageImg;
+          const inlineImg = extractFirstPublicImage(note.contentMd);
+          const noteImg =
+            resolveAbsImg(note.coverImage, baseUrl, workerUrl) ||
+            resolveAbsImg(inlineImg, baseUrl, workerUrl) ||
+            frontpageImg;
           const noteDim = inferSquareDimFromUrl(
             noteImg,
-            !note.coverImage && hasGenFrontpageImg
+            !note.coverImage && !inlineImg && hasGenFrontpageImg
           );
 
           return {
@@ -938,11 +964,98 @@ function rewriteHtmlWithMeta(htmlResponse, meta) {
     .transform(htmlResponse);
 }
 
+async function proxyWorkerImageRequest(request, url, workerUrl) {
+  const targetPath = `${url.pathname}${url.search}`;
+  const buildHeaders = (srcHeaders, bodyLen) => {
+    const out = new Headers();
+    out.set('Content-Type', srcHeaders.get('Content-Type') || inferImageMimeType(url.pathname));
+    if (bodyLen !== null && bodyLen !== undefined) {
+      out.set('Content-Length', String(bodyLen));
+    } else if (srcHeaders.get('Content-Length')) {
+      out.set('Content-Length', srcHeaders.get('Content-Length'));
+    }
+    out.set('Accept-Ranges', 'bytes');
+    out.set('Content-Disposition', 'inline');
+    out.set('Cache-Control', 'public, max-age=31536000, immutable');
+    out.set('Access-Control-Allow-Origin', '*');
+    out.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    out.set('X-Content-Type-Options', 'nosniff');
+    return out;
+  };
+
+  const tryFetch = async (method, pathWithSearch) => {
+    return fetch(`${workerUrl}${pathWithSearch}`, {
+      method,
+      signal: AbortSignal.timeout(4000),
+    });
+  };
+
+  try {
+    let upstream = await tryFetch(request.method, targetPath);
+    if (!upstream.ok && /\.(?:webp|jpe?g|png|gif|avif|svg)$/i.test(url.pathname)) {
+      const strippedPath = `${url.pathname.replace(/\.(?:webp|jpe?g|png|gif|avif|svg)$/i, '')}${url.search}`;
+      upstream = await tryFetch(request.method, strippedPath);
+    }
+
+    // Fallback: jika Worker lama mengembalikan 404/405 untuk HEAD, ambil via GET lalu balas HEAD 200
+    if (request.method === 'HEAD' && (upstream.status === 404 || upstream.status === 405)) {
+      let getRes = await tryFetch('GET', targetPath);
+      if (!getRes.ok && /\.(?:webp|jpe?g|png|gif|avif|svg)$/i.test(url.pathname)) {
+        const strippedPath = `${url.pathname.replace(/\.(?:webp|jpe?g|png|gif|avif|svg)$/i, '')}${url.search}`;
+        getRes = await tryFetch('GET', strippedPath);
+      }
+      if (!getRes.ok) {
+        return new Response('Image not found', { status: getRes.status });
+      }
+      const buf = await getRes.arrayBuffer();
+      return new Response(null, {
+        status: 200,
+        headers: buildHeaders(getRes.headers, buf.byteLength),
+      });
+    }
+
+    if (!upstream.ok) {
+      return new Response('Image not found', { status: upstream.status });
+    }
+
+    if (request.method === 'HEAD') {
+      return new Response(null, {
+        status: 200,
+        headers: buildHeaders(upstream.headers, null),
+      });
+    }
+
+    const buf = await upstream.arrayBuffer();
+    return new Response(buf, {
+      status: 200,
+      headers: buildHeaders(upstream.headers, buf.byteLength),
+    });
+  } catch {
+    return new Response('Image gateway error', { status: 502 });
+  }
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return context.next();
+  }
+
+  if (url.pathname.startsWith('/api/images/')) {
+    const devlogCfg = await loadStaticSiteConfig(context, url.origin);
+    const workerUrl = String(
+      env.D1_WORKER_URL ||
+        env.VITE_D1_WORKER_URL ||
+        devlogCfg?.d1?.workerUrl ||
+        ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (workerUrl) {
+      return proxyWorkerImageRequest(request, url, workerUrl);
+    }
     return context.next();
   }
 
@@ -995,6 +1108,14 @@ export async function onRequest(context) {
 
   if (!meta) {
     meta = await resolveFallbackMeta(url, devlogCfg, workerUrl);
+  }
+
+  // Sajikan og:image via domain utama (same-origin proxy /api/images/*) agar WhatsApp Desktop/Mobile konsisten
+  if (workerUrl && meta?.ogImage && String(meta.ogImage).startsWith(`${workerUrl}/api/images/`)) {
+    meta = {
+      ...meta,
+      ogImage: `${url.origin}${String(meta.ogImage).slice(workerUrl.length)}`,
+    };
   }
 
   const isAdminPath = url.pathname.replace(/\/+$/, '') === '/admin';

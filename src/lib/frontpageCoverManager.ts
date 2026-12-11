@@ -38,7 +38,7 @@ export function computeFrontpageCoverSignature(
     .join('|');
 
   return JSON.stringify({
-    v: 2,
+    v: 3,
     t: (site.title || '').trim(),
     lt: (site.logoText || '').trim(),
     ht: (site.heroTitle || '').trim(),
@@ -75,9 +75,11 @@ export async function syncFrontpageFeaturedCoverAndMeta(params: {
 
   const currentImg = (config.site.frontpageOgImage || '').trim();
   const canPersistImage = storage.canPersistMediaPermanently();
+  const hasWhatsappSafeExt = /\.(?:jpe?g|png)(?:[?#].*)?$/i.test(currentImg);
   const sameImageValid =
     (!forceImageRegen &&
       Boolean(currentImg) &&
+      hasWhatsappSafeExt &&
       config.site.frontpageOgSignature === signature) ||
     !canPersistImage;
 

@@ -369,11 +369,12 @@ export class StorageAdapter {
     if (this.isD1Configured && !this.isDevLocalD1Fallback && this.d1Token) {
       const d1Match = targetUrl.match(/\/api\/images\/([a-zA-Z0-9._-]+)(?:[?#].*)?$/);
       if (d1Match?.[1]) {
+        const cleanId = d1Match[1].replace(/\.(?:webp|jpe?g|png|gif|avif|svg)$/i, '');
         const qs = options?.excludeSlug
           ? `?excludeSlug=${encodeURIComponent(options.excludeSlug)}`
           : '';
         const res = await fetch(
-          `${this.config.d1.workerUrl}/api/images/${encodeURIComponent(d1Match[1])}${qs}`,
+          `${this.config.d1.workerUrl}/api/images/${encodeURIComponent(cleanId)}${qs}`,
           {
             method: 'DELETE',
             headers: {

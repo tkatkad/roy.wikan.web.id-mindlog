@@ -19,7 +19,7 @@ export interface FrontpageSocialCopy {
 }
 
 function cleanWhitespace(text: string): string {
-  return (text || '').replace(/\s+/g, ' ').trim();
+  return (text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function stripOuterQuotes(text: string): string {

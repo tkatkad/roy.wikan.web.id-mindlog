@@ -12,9 +12,9 @@
  * ============================================================================
  */
 
-const WORKER_SCRIPT_VERSION = '2026-12-10.og-seo-v2';
+const WORKER_SCRIPT_VERSION = '2026-12-11.og-whatsapp-v3';
 
-const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran WebP Base64 di row D1 (~550 KB)
+const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran gambar Base64 di row D1 (~550 KB)
 const MAX_NOTE_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body JSON
 const MAX_CONFIG_PAYLOAD_BYTES = 128 * 1024; // 128 KB max body untuk config tampilan, banner rotator & situs
 const MAX_SMALL_PAYLOAD_BYTES = 4096; // 4 KB max body untuk auth/track
@@ -289,7 +289,8 @@ function extractD1ImageIdFromUrl(rawUrl) {
   const clean = String(rawUrl || '').trim();
   if (!clean) return null;
   const match = clean.match(/\/api\/images\/([a-zA-Z0-9._-]+)(?:[?#].*)?$/);
-  return match ? match[1] : null;
+  if (!match?.[1]) return null;
+  return match[1].replace(/\.(?:webp|jpe?g|png|gif|avif|svg)$/i, '');
 }
 
 async function cleanupUnusedD1Image(env, imageUrl, excludingSlug = '') {
@@ -554,6 +555,7 @@ function markdownToSnippetWorker(md, maxLen = 190) {
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^>\s?/gm, '')
     .replace(/[*_~>-]+/g, ' ')
@@ -568,7 +570,10 @@ function markdownToSnippetWorker(md, maxLen = 190) {
 }
 
 function stripOuterQuotesWorker(val) {
-  let clean = String(val || '').trim().replace(/\s+/g, ' ');
+  let clean = String(val || '')
+    .replace(/<[^>]+>/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
   while (
     clean.length >= 2 &&
     ((clean.startsWith('"') && clean.endsWith('"')) ||
@@ -834,7 +839,125 @@ function inferWorkerImageMimeType(urlOrFilename) {
   if (clean.endsWith('.gif')) return 'image/gif';
   if (clean.endsWith('.svg')) return 'image/svg+xml';
   if (clean.endsWith('.avif')) return 'image/avif';
-  return 'image/webp';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  return '';
+}
+
+function extensionForImageMimeType(mimeType) {
+  const clean = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  if (clean === 'image/jpeg' || clean === 'image/jpg') return 'jpg';
+  if (clean === 'image/png') return 'png';
+  if (clean === 'image/gif') return 'gif';
+  if (clean === 'image/svg+xml') return 'svg';
+  if (clean === 'image/avif') return 'avif';
+  return 'webp';
+}
+
+function parseImageDimensionsFromBase64(base64Str) {
+  try {
+    const cleanB64 = String(base64Str || '').replace(/\s+/g, '');
+    if (!cleanB64) return null;
+    // Decode whole base64 (max ~550KB) safely to inspect SOF/IHDR/VP8 headers
+    const bin = atob(cleanB64);
+    const len = bin.length;
+    if (len < 12) return null;
+    const b = (idx) => bin.charCodeAt(idx);
+
+    // PNG: 89 50 4E 47
+    if (b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47 && len >= 24) {
+      const width = ((b(16) << 24) | (b(17) << 16) | (b(18) << 8) | b(19)) >>> 0;
+      const height = ((b(20) << 24) | (b(21) << 16) | (b(22) << 8) | b(23)) >>> 0;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+
+    // WebP: RIFF .... WEBP
+    if (
+      b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46 &&
+      b(8) === 0x57 && b(9) === 0x45 && b(10) === 0x42 && b(11) === 0x50 &&
+      len >= 25
+    ) {
+      const chunk = String.fromCharCode(b(12), b(13), b(14), b(15));
+      if (chunk === 'VP8 ' && len >= 30 && b(23) === 0x9d && b(24) === 0x01 && b(25) === 0x2a) {
+        const width = (b(26) | (b(27) << 8)) & 0x3fff;
+        const height = (b(28) | (b(29) << 8)) & 0x3fff;
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      if (chunk === 'VP8L' && len >= 25 && b(20) === 0x2f) {
+        const width = 1 + (((b(22) & 0x3f) << 8) | b(21));
+        const height = 1 + (((b(24) & 0x0f) << 10) | (b(23) << 2) | ((b(22) & 0xc0) >> 6));
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      if (chunk === 'VP8X' && len >= 30) {
+        const width = 1 + (b(24) | (b(25) << 8) | (b(26) << 16));
+        const height = 1 + (b(27) | (b(28) << 8) | (b(29) << 16));
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+    }
+
+    // JPEG: FF D8
+    if (b(0) === 0xff && b(1) === 0xd8) {
+      let offset = 2;
+      while (offset + 4 < len) {
+        if (b(offset) !== 0xff) {
+          offset += 1;
+          continue;
+        }
+        while (offset < len && b(offset) === 0xff) offset += 1;
+        if (offset >= len) break;
+        const marker = b(offset++);
+        if (marker === 0xd9 || marker === 0xda) break;
+        if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+        if (offset + 1 >= len) break;
+        const segLen = (b(offset) << 8) | b(offset + 1);
+        if (segLen < 2) break;
+        if (
+          marker >= 0xc0 &&
+          marker <= 0xcf &&
+          marker !== 0xc4 &&
+          marker !== 0xc8 &&
+          marker !== 0xcc &&
+          offset + 6 < len
+        ) {
+          const height = (b(offset + 3) << 8) | b(offset + 4);
+          const width = (b(offset + 5) << 8) | b(offset + 6);
+          return width > 0 && height > 0 ? { width, height } : null;
+        }
+        offset += segLen;
+      }
+    }
+  } catch {
+    // Abaikan jika gagal membaca header biner gambar
+  }
+  return null;
+}
+
+function appendExtensionToWorkerImageUrl(rawUrl, mimeType) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return clean;
+  const [withoutHash, hashPart] = clean.split('#');
+  const [pathOnly, queryPart] = withoutHash.split('?');
+  if (!/\/api\/images\/[a-zA-Z0-9_-]+$/.test(pathOnly)) {
+    return clean;
+  }
+  const ext = extensionForImageMimeType(mimeType);
+  return `${pathOnly}.${ext}${queryPart ? `?${queryPart}` : ''}${hashPart ? `#${hashPart}` : ''}`;
+}
+
+function extractFirstPublicImageForSeoWorker(contentMd) {
+  const publicMd = stripLockedForSeoWorker(contentMd);
+  if (!publicMd) return '';
+  const mdImgRegex = /!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
+  let m;
+  while ((m = mdImgRegex.exec(publicMd)) !== null) {
+    const candidate = String(m[1] || '').trim();
+    if (candidate && !candidate.startsWith('data:')) return candidate;
+  }
+  const htmlImgRegex = /<img[^>]+src=["']([^"']+)["']/gi;
+  while ((m = htmlImgRegex.exec(publicMd)) !== null) {
+    const candidate = String(m[1] || '').trim();
+    if (candidate && !candidate.startsWith('data:')) return candidate;
+  }
+  return '';
 }
 
 function inferWorkerSquareDim(urlOrFilename, fallbackIfFrontpage = false) {
@@ -851,23 +974,36 @@ function inferWorkerSquareDim(urlOrFilename, fallbackIfFrontpage = false) {
 async function resolveWorkerImageMetadata(env, imageUrl, fallbackIfFrontpage = false) {
   const cleanUrl = String(imageUrl || '').trim();
   if (!cleanUrl) {
-    return { imageType: '', ogImageWidth: null, ogImageHeight: null };
+    return { imageType: '', ogImageWidth: null, ogImageHeight: null, normalizedUrl: '' };
   }
-  let imageType = inferWorkerImageMimeType(cleanUrl);
-  let dim = inferWorkerSquareDim(cleanUrl, fallbackIfFrontpage);
+  let imageType = inferWorkerImageMimeType(cleanUrl) || 'image/jpeg';
+  let width = inferWorkerSquareDim(cleanUrl, fallbackIfFrontpage);
+  let height = width;
+  let normalizedUrl = cleanUrl;
 
   const d1ImgId = extractD1ImageIdFromUrl(cleanUrl);
   if (d1ImgId && env?.DB) {
     try {
       const row = await env.DB.prepare(
-        'SELECT filename, mime_type FROM images WHERE id = ?1 LIMIT 1'
+        'SELECT filename, mime_type, base64_data FROM images WHERE id = ?1 LIMIT 1'
       )
         .bind(d1ImgId)
         .first();
       if (row) {
-        if (row.mime_type) imageType = String(row.mime_type);
-        if (row.filename) {
-          dim = inferWorkerSquareDim(String(row.filename), fallbackIfFrontpage);
+        if (row.mime_type) {
+          imageType = String(row.mime_type);
+          normalizedUrl = appendExtensionToWorkerImageUrl(cleanUrl, imageType);
+        }
+        const parsedDims = row.base64_data ? parseImageDimensionsFromBase64(row.base64_data) : null;
+        if (parsedDims) {
+          width = parsedDims.width;
+          height = parsedDims.height;
+        } else if (row.filename) {
+          const dimFromName = inferWorkerSquareDim(String(row.filename), fallbackIfFrontpage);
+          if (dimFromName) {
+            width = dimFromName;
+            height = dimFromName;
+          }
         }
       }
     } catch {
@@ -877,8 +1013,9 @@ async function resolveWorkerImageMetadata(env, imageUrl, fallbackIfFrontpage = f
 
   return {
     imageType,
-    ogImageWidth: dim,
-    ogImageHeight: dim,
+    ogImageWidth: width,
+    ogImageHeight: height,
+    normalizedUrl,
   };
 }
 
@@ -1070,7 +1207,9 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    if (path.startsWith('/api/') && !isOriginAllowed(request, env)) {
+    const isPublicImageRead =
+      path.startsWith('/api/images/') && (request.method === 'GET' || request.method === 'HEAD');
+    if (path.startsWith('/api/') && !isPublicImageRead && !isOriginAllowed(request, env)) {
       return jsonResponse({ error: 'Origin tidak diizinkan.' }, 403, request, env);
     }
 
@@ -1378,15 +1517,17 @@ export default {
         .bind(id, filename, mimeType, base64Data, sizeBytes, new Date().toISOString())
         .run();
 
-      return jsonResponse({ id, url: `/api/images/${id}` }, 200, request, env);
+      const ext = extensionForImageMimeType(mimeType);
+      return jsonResponse({ id, url: `/api/images/${id}.${ext}` }, 200, request, env);
     }
 
-    // 8. Sajikan Gambar WebP dari D1
-    if (path.startsWith('/api/images/') && request.method === 'GET') {
-      const id = decodeURIComponent(path.replace('/api/images/', '')).trim();
-      if (!/^[a-zA-Z0-9._-]+$/.test(id)) {
+    // 8. Sajikan Gambar dari D1 (GET & HEAD agar kompatibel penuh dengan WhatsApp/Social crawler)
+    if (path.startsWith('/api/images/') && (request.method === 'GET' || request.method === 'HEAD')) {
+      const rawId = decodeURIComponent(path.replace('/api/images/', '')).trim();
+      if (!/^[a-zA-Z0-9._-]+$/.test(rawId)) {
         return new Response('Invalid image id', { status: 400 });
       }
+      const id = rawId.replace(/\.(?:webp|jpe?g|png|gif|avif|svg)$/i, '');
       const row = await env.DB.prepare(
         'SELECT mime_type, base64_data FROM images WHERE id = ?1 LIMIT 1'
       )
@@ -1403,17 +1544,28 @@ export default {
         bytes[i] = bin.charCodeAt(i);
       }
 
+      const headers = {
+        'Content-Type': row.mime_type || 'image/jpeg',
+        'Content-Length': String(bytes.byteLength),
+        'Accept-Ranges': 'bytes',
+        'Content-Disposition': 'inline',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'X-Content-Type-Options': 'nosniff',
+      };
+
+      if (request.method === 'HEAD') {
+        return new Response(null, { status: 200, headers });
+      }
+
       return new Response(bytes, {
         status: 200,
-        headers: {
-          'Content-Type': row.mime_type || 'image/webp',
-          'Cache-Control': 'public, max-age=31536000, immutable',
-          ...corsHeaders(request, env),
-        },
+        headers,
       });
     }
 
-    // 8b. Hapus Gambar WebP Lama dari D1 (Editor Room Only)
+    // 8b. Hapus Gambar Lama dari D1 (Editor Room Only)
     if (path.startsWith('/api/images/') && request.method === 'DELETE') {
       const ipHash = await getHashedClientIp(request, env);
       const lockedSeconds = await checkAuthLockout(ipHash, env);
@@ -1430,10 +1582,11 @@ export default {
         await recordAuthFailure(ipHash, env);
         return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
       }
-      const id = decodeURIComponent(path.replace('/api/images/', '')).trim();
-      if (!/^[a-zA-Z0-9._-]+$/.test(id)) {
+      const rawId = decodeURIComponent(path.replace('/api/images/', '')).trim();
+      if (!/^[a-zA-Z0-9._-]+$/.test(rawId)) {
         return jsonResponse({ error: 'Invalid image id' }, 400, request, env);
       }
+      const id = rawId.replace(/\.(?:webp|jpe?g|png|gif|avif|svg)$/i, '');
       const excludeSlug = String(url.searchParams.get('excludeSlug') || '').trim().toLowerCase();
       const deleted = await cleanupUnusedD1Image(env, `/api/images/${id}`, excludeSlug);
       return jsonResponse({ ok: true, deleted }, 200, request, env);
@@ -1709,14 +1862,15 @@ export default {
 
       const frontpageCopy = buildFrontpageSocialCopyWorker(site, publishedNotes);
       const hasGeneratedFrontpageImg = Boolean(String(site.frontpageOgImage || '').trim());
-      const frontpageImageUrl =
+      const rawFrontpageImageUrl =
         resolveWorkerAbsoluteImageUrl(site.frontpageOgImage, baseUrl, workerOrigin) ||
         resolveWorkerAbsoluteImageUrl(site.heroBgImageUrl, baseUrl, workerOrigin);
       const frontpageImgMeta = await resolveWorkerImageMetadata(
         env,
-        frontpageImageUrl,
+        rawFrontpageImageUrl,
         hasGeneratedFrontpageImg
       );
+      const frontpageImageUrl = frontpageImgMeta.normalizedUrl || rawFrontpageImageUrl;
       const latestUpdatedIso = publishedNotes[0]?.updatedAt || new Date().toISOString();
 
       const cleanPath = reqPath.replace(/\/+$/, '') || '/';
@@ -1769,15 +1923,19 @@ export default {
         }
 
         const articleCopy = buildArticleSocialCopyWorker(note, site);
-        const articleImage =
+        const rawInlineImage = extractFirstPublicImageForSeoWorker(note.contentMd);
+        const rawArticleImage =
           resolveWorkerAbsoluteImageUrl(note.coverImage, baseUrl, workerOrigin) ||
+          resolveWorkerAbsoluteImageUrl(rawInlineImage, baseUrl, workerOrigin) ||
           frontpageImageUrl;
-        const usesFrontpageFallback = !note.coverImage && hasGeneratedFrontpageImg;
+        const usesFrontpageFallback =
+          !note.coverImage && !rawInlineImage && hasGeneratedFrontpageImg;
         const articleImgMeta = await resolveWorkerImageMetadata(
           env,
-          articleImage,
+          rawArticleImage,
           usesFrontpageFallback
         );
+        const articleImage = articleImgMeta.normalizedUrl || rawArticleImage;
 
         return jsonResponse(
           {

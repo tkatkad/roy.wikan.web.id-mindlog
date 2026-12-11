@@ -35,6 +35,7 @@ export interface HeroCoverGenerationInput {
   isFrontpage?: boolean;
   articleCount?: number;
   badgeTextOverride?: string;
+  format?: 'jpeg' | 'webp';
 }
 
 const CSS_VAR_TO_FONT_STACK: Record<string, { stack: string; primary: string; uppercase?: boolean }> = {
@@ -1816,16 +1817,18 @@ export async function generateHeroSquareCover(
   ctx.fillText(rightMeta, SIZE - PAD, metaY, 260);
   ctx.textAlign = 'left';
 
-  // 9. Compress to WebP <= 450 KB
-  const maxBytes = 450 * 1024;
+  // 9. Compress to JPEG (<= 270 KB for universal WhatsApp/OG preview) or WebP
+  const outputFormat = input.format === 'webp' ? 'image/webp' : 'image/jpeg';
+  const outputExt = outputFormat === 'image/jpeg' ? 'jpg' : 'webp';
+  const maxBytes = outputFormat === 'image/jpeg' ? 270 * 1024 : 450 * 1024;
   const toBlobAsync = (q: number) =>
     new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => {
           if (b) resolve(b);
-          else reject(new Error('Gagal mengonversi cover Hero menjadi gambar WebP.'));
+          else reject(new Error(`Gagal mengonversi cover Hero menjadi gambar ${outputExt.toUpperCase()}.`));
         },
-        'image/webp',
+        outputFormat,
         q
       );
     });
@@ -1833,14 +1836,14 @@ export async function generateHeroSquareCover(
   let quality = 0.88;
   let blob = await toBlobAsync(quality);
   while (blob.size > maxBytes && quality > 0.45) {
-    quality = Math.max(0.45, quality - 0.12);
+    quality = Math.max(0.45, quality - 0.1);
     blob = await toBlobAsync(quality);
   }
 
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Gagal membaca data cover WebP.'));
+    reader.onerror = () => reject(new Error(`Gagal membaca data cover ${outputExt.toUpperCase()}.`));
     reader.readAsDataURL(blob);
   });
 
@@ -1856,8 +1859,8 @@ export async function generateHeroSquareCover(
     blob,
     base64,
     dataUrl,
-    filename: `${filePrefix}-${TARGET_SIZE}-${Date.now().toString(36)}.webp`,
-    mimeType: 'image/webp',
+    filename: `${filePrefix}-${TARGET_SIZE}-${Date.now().toString(36)}.${outputExt}`,
+    mimeType: outputFormat,
     width: TARGET_SIZE,
     height: TARGET_SIZE,
     sizeBytes: blob.size,

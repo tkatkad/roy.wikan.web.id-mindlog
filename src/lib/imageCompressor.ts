@@ -6,10 +6,12 @@ import type { CompressedImageResult } from '../types/note';
  */
 export async function compressImageToWebP(
   file: File,
-  options: { maxWidth?: number; maxBytes?: number; initialQuality?: number } = {}
+  options: { maxWidth?: number; maxBytes?: number; initialQuality?: number; format?: 'webp' | 'jpeg' } = {}
 ): Promise<CompressedImageResult> {
   const maxWidth = options.maxWidth ?? 1440;
-  const maxBytes = options.maxBytes ?? 450 * 1024;
+  const outputMime = options.format === 'jpeg' ? 'image/jpeg' : 'image/webp';
+  const outputExt = outputMime === 'image/jpeg' ? 'jpg' : 'webp';
+  const maxBytes = options.maxBytes ?? (outputMime === 'image/jpeg' ? 270 * 1024 : 450 * 1024);
   let quality = options.initialQuality ?? 0.84;
 
   const bitmap = await createImageBitmap(file);
@@ -25,6 +27,10 @@ export async function compressImageToWebP(
   if (!ctx) {
     throw new Error('Browser tidak mendukung Canvas 2D untuk kompresi gambar.');
   }
+  if (outputMime === 'image/jpeg') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetWidth, targetHeight);
+  }
   ctx.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
   bitmap.close();
 
@@ -33,9 +39,9 @@ export async function compressImageToWebP(
       canvas.toBlob(
         (blob) => {
           if (blob) resolve(blob);
-          else reject(new Error('Gagal mengonversi gambar ke WebP.'));
+          else reject(new Error(`Gagal mengonversi gambar ke ${outputExt.toUpperCase()}.`));
         },
-        'image/webp',
+        outputMime,
         q
       );
     });
@@ -49,7 +55,7 @@ export async function compressImageToWebP(
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Gagal membaca data gambar WebP.'));
+    reader.onerror = () => reject(new Error(`Gagal membaca data gambar ${outputExt.toUpperCase()}.`));
     reader.readAsDataURL(blob);
   });
 
@@ -59,14 +65,14 @@ export async function compressImageToWebP(
     .toLowerCase()
     .replace(/[^a-z0-9-_]/g, '-')
     .slice(0, 40);
-  const filename = `${cleanName || 'img'}-${Date.now().toString(36)}.webp`;
+  const filename = `${cleanName || 'img'}-${Date.now().toString(36)}.${outputExt}`;
 
   return {
     blob,
     base64,
     dataUrl,
     filename,
-    mimeType: 'image/webp',
+    mimeType: outputMime,
     width: targetWidth,
     height: targetHeight,
     sizeBytes: blob.size,

@@ -40,7 +40,10 @@ function stripLockedMarkdown(md) {
 }
 
 function stripOuterQuotes(val) {
-  let clean = String(val || '').trim().replace(/\s+/g, ' ');
+  let clean = String(val || '')
+    .replace(/<[^>]+>/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
   while (
     clean.length >= 2 &&
     ((clean.startsWith('"') && clean.endsWith('"')) ||
@@ -300,6 +303,7 @@ function markdownToSnippet(md, maxLen = 190) {
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^>\s?/gm, '')
     .replace(/[*_~>-]+/g, ' ')
@@ -309,6 +313,23 @@ function markdownToSnippet(md, maxLen = 190) {
   return clampSentence(plain, maxLen);
 }
 
+function extractFirstPublicImage(contentMd) {
+  const publicMd = stripLockedMarkdown(contentMd);
+  if (!publicMd) return '';
+  const mdImgRegex = /!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
+  let m;
+  while ((m = mdImgRegex.exec(publicMd)) !== null) {
+    const candidate = String(m[1] || '').trim();
+    if (candidate && !candidate.startsWith('data:')) return candidate;
+  }
+  const htmlImgRegex = /<img[^>]+src=["']([^"']+)["']/gi;
+  while ((m = htmlImgRegex.exec(publicMd)) !== null) {
+    const candidate = String(m[1] || '').trim();
+    if (candidate && !candidate.startsWith('data:')) return candidate;
+  }
+  return '';
+}
+
 function inferImageMimeType(url) {
   const clean = String(url || '').split(/[?#]/)[0].toLowerCase();
   if (clean.endsWith('.png')) return 'image/png';
@@ -316,7 +337,8 @@ function inferImageMimeType(url) {
   if (clean.endsWith('.gif')) return 'image/gif';
   if (clean.endsWith('.svg')) return 'image/svg+xml';
   if (clean.endsWith('.avif')) return 'image/avif';
-  return 'image/webp';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
 }
 
 function inferSquareDimFromUrl(url, fallbackIfFrontpage = false) {
@@ -1087,11 +1109,15 @@ Sitemap: ${baseUrl}/sitemap.xml
   // Pre-render setiap artikel publik (HTTP 200 OK + OG Artikel + Article JSON-LD)
   for (const note of localNotes) {
     const articleCopy = buildArticleCopy(note, site);
+    const inlineImg = extractFirstPublicImage(note.contentMd);
     const articleImg =
-      resolveAbsImg(note.coverImage, baseUrl, workerUrl) || homeMeta.ogImage || '';
+      resolveAbsImg(note.coverImage, baseUrl, workerUrl) ||
+      resolveAbsImg(inlineImg, baseUrl, workerUrl) ||
+      homeMeta.ogImage ||
+      '';
     const articleDim = inferSquareDimFromUrl(
       articleImg,
-      !note.coverImage && hasGenFrontpage
+      !note.coverImage && !inlineImg && hasGenFrontpage
     );
     const noteMeta = {
       kind: 'note',

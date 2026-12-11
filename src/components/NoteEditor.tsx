@@ -720,8 +720,8 @@ export function NoteEditor({
       setFeedback({
         type: 'info',
         text: en
-          ? `${width}×${height} square Hero cover generated (${kb} KB WebP) and uploaded to permanent storage. Previous unused covers for this article will be cleaned up.`
-          : `Cover bujur sangkar ${width}×${height} dari Gaya Hero berhasil dibuat (${kb} KB WebP) dan diunggah permanen. Cover lama artikel yang tidak terpakai akan dibersihkan.`,
+          ? `${width}×${height} square Hero cover generated (${kb} KB JPEG) and uploaded to permanent storage. Previous unused covers for this article will be cleaned up.`
+          : `Cover bujur sangkar ${width}×${height} dari Gaya Hero berhasil dibuat (${kb} KB JPEG) dan diunggah permanen. Cover lama artikel yang tidak terpakai akan dibersihkan.`,
       });
     } catch (err) {
       setFeedback({
@@ -857,8 +857,11 @@ export function NoteEditor({
         }
       }
 
+      const isLegacyNonJpegCover =
+        Boolean(finalCoverImage) && !/\.(?:jpe?g|png)(?:[?#].*)?$/i.test(finalCoverImage);
       const shouldAutoGenerateCover = isNewbie
-        ? !finalCoverImage && status === 'published'
+        ? status === 'published' &&
+          ((!finalCoverImage) || (inlineImages.length === 0 && isLegacyNonJpegCover))
         : !finalCoverImage &&
           status === 'published' &&
           autoGenerateHeroCover &&
@@ -1304,8 +1307,8 @@ export function NoteEditor({
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {en
-                    ? `Renders your H1 title, tags, excerpt & author on a ${effectiveCoverResolution}×${effectiveCoverResolution} WebP cover using the active Hero style.`
-                    : `Menangkap judul H1, kutipan, tag, tanggal & penulis ke gambar WebP ${effectiveCoverResolution}×${effectiveCoverResolution} sesuai model, warna & font Hero.`}
+                    ? `Renders your H1 title, tags, excerpt & author on a ${effectiveCoverResolution}×${effectiveCoverResolution} JPEG cover using the active Hero style.`
+                    : `Menangkap judul H1, kutipan, tag, tanggal & penulis ke gambar JPEG ${effectiveCoverResolution}×${effectiveCoverResolution} sesuai model, warna & font Hero.`}
                 </p>
               </div>
             </div>

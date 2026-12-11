@@ -25,7 +25,8 @@ export function inferImageMimeType(url: string): string {
   if (clean.endsWith('.gif')) return 'image/gif';
   if (clean.endsWith('.svg')) return 'image/svg+xml';
   if (clean.endsWith('.avif')) return 'image/avif';
-  return 'image/webp';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
 }
 
 export function inferSquareDimensionFromUrl(url: string | null | undefined, fallbackIfFrontpage = false): number | null {
