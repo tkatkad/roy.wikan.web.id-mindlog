@@ -112,21 +112,210 @@ function hasLeadInColonForToc(raw) {
   return withoutUrlsAndTimes.includes(':');
 }
 
+function endsWithLeadInColonForToc(raw) {
+  const rtrimmed = String(raw || '').replace(/\s+/g, ' ').trimEnd();
+  if (!rtrimmed) return false;
+  const withoutUrlsAndTimes = rtrimmed
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, '');
+  return /:\s*$/.test(withoutUrlsAndTimes);
+}
+
+function extractEmphasizedSubPointFromMdLine(trimmedLine) {
+  const line = String(trimmedLine || '').trim();
+  if (!line) return null;
+
+  let tag = null;
+  let innerRaw = '';
+  let colonOutside = false;
+
+  if (/^<(?:b|strong|em)(?:\s|>)/i.test(line)) {
+    const m = line.match(/^<(b|strong|em)(?:\s[^>]*)?>([\s\S]*?)<\/\1>(?:\s*(:))?/i);
+    if (!m) return null;
+    tag = m[1].toLowerCase();
+    innerRaw = m[2];
+    colonOutside = Boolean(m[3]);
+  } else if (/^(?:\*\*\*|___)/.test(line)) {
+    const m = line.match(/^(\*\*\*|___)(?!\s)([^\n]+?)\1(?:\s*(:))?/);
+    if (!m || /\s$/.test(m[2])) return null;
+    tag = 'em';
+    innerRaw = m[2];
+    colonOutside = Boolean(m[3]);
+  } else if (/^(?:\*\*|__)/.test(line)) {
+    const m = line.startsWith('**')
+      ? line.match(/^\*\*(?!\s)([^\n]+?)\*\*(?!\*)(?:\s*(:))?/)
+      : line.match(/^__(?!\s)([^\n]+?)__(?!_)(?:\s*(:))?/);
+    if (!m || /\s$/.test(m[1])) return null;
+    tag = 'strong';
+    innerRaw = m[1];
+    colonOutside = Boolean(m[2]);
+  } else if (/^(?:\*|_)/.test(line)) {
+    const m = line.startsWith('*')
+      ? line.match(/^\*(?!\s)((?:\*\*[^\n]+?\*\*|[^\n*])+?)\*(?!\*)(?:\s*(:))?/)
+      : line.match(/^_(?!\s)((?:__[^\n]+?__|[^\n_])+?)_(?!_)(?:\s*(:))?/);
+    if (!m || /\s$/.test(m[1])) return null;
+    tag = 'em';
+    innerRaw = m[1];
+    colonOutside = Boolean(m[2]);
+  }
+
+  if (!tag || !innerRaw) return null;
+  const cleanText = cleanInlineMdForToc(innerRaw);
+  if (!cleanText) return null;
+
+  const withoutUrlsAndTimes = cleanText
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, '');
+  const colonInside = /:\s*$/.test(withoutUrlsAndTimes);
+  if (!colonInside && !colonOutside) return null;
+
+  const seed = cleanText.replace(/[:\s]+$/u, '').trimEnd();
+  if (!seed || seed.length > 140) return null;
+  return { tag, seed };
+}
+
 function extractPublicTocItemsForSeo(contentMd) {
   const publicMd = stripLockedMarkdown(contentMd).replace(/\r\n/g, '\n');
   if (!publicMd) return [];
   const lines = publicMd.split('\n');
-  const usedIds = new Set();
-  const items = [];
+  const blocks = [];
   let inCodeFence = false;
   let quoteBuf = [];
   let paraBuf = [];
-  let pendingLeadPara = '';
-  let inTargetUl = false;
+  let inUl = false;
   let inNestedSublist = false;
   let ulDirectLis = [];
+
+  const flushQuoteBlock = () => {
+    if (quoteBuf.length === 0) return;
+    blocks.push({ type: 'quote', lines: quoteBuf });
+    quoteBuf = [];
+  };
+
+  const flushParaBlock = () => {
+    if (paraBuf.length === 0) return;
+    blocks.push({ type: 'para', lines: paraBuf });
+    paraBuf = [];
+  };
+
+  const flushUlBlock = () => {
+    if (!inUl) return;
+    if (ulDirectLis.length > 0) {
+      blocks.push({ type: 'ul', directLis: ulDirectLis });
+    }
+    inUl = false;
+    inNestedSublist = false;
+    ulDirectLis = [];
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^(?:```|~~~)/.test(trimmed)) {
+      flushUlBlock();
+      flushParaBlock();
+      flushQuoteBlock();
+      inCodeFence = !inCodeFence;
+      blocks.push({ type: 'other' });
+      continue;
+    }
+    if (inCodeFence) continue;
+
+    if (!trimmed) {
+      flushQuoteBlock();
+      flushParaBlock();
+      if (inUl) {
+        inNestedSublist = false;
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith('>')) {
+      flushUlBlock();
+      flushParaBlock();
+      const qContent = trimmed.replace(/^>\s?/, '').trim();
+      if (qContent) quoteBuf.push(qContent);
+      continue;
+    }
+    flushQuoteBlock();
+
+    const hMatch = trimmed.match(/^(#{2,6})\s+(.+?)\s*#*$/);
+    if (hMatch) {
+      flushUlBlock();
+      flushParaBlock();
+      blocks.push({
+        type: 'heading',
+        depth: Math.max(0, Math.min(4, hMatch[1].length - 2)),
+        tag: `h${hMatch[1].length}`,
+        raw: hMatch[2],
+      });
+      continue;
+    }
+
+    if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) {
+      flushUlBlock();
+      flushParaBlock();
+      blocks.push({ type: 'hr' });
+      continue;
+    }
+
+    if (/^#\s+/.test(trimmed) || /^\|/.test(trimmed)) {
+      flushUlBlock();
+      flushParaBlock();
+      blocks.push({ type: 'other' });
+      continue;
+    }
+
+    const isBulletLine = /^ {0,3}[-*+]\s+(.+)$/.test(line);
+    const nestedBulletOrOl = /^ {2,}(?:[-*+]|\d+\.)\s+/.test(line);
+
+    if (inUl) {
+      if (nestedBulletOrOl) {
+        inNestedSublist = true;
+        continue;
+      }
+      const topLiMatch = line.match(/^ {0,1}[-*+]\s+(.+)$/);
+      if (topLiMatch) {
+        inNestedSublist = false;
+        ulDirectLis.push(topLiMatch[1].trim());
+        continue;
+      }
+      if (/^ {2,}\S/.test(line) && ulDirectLis.length > 0 && !inNestedSublist) {
+        ulDirectLis[ulDirectLis.length - 1] = `${ulDirectLis[ulDirectLis.length - 1]} ${trimmed}`;
+        continue;
+      }
+      flushUlBlock();
+    }
+
+    if (!inUl && isBulletLine) {
+      flushParaBlock();
+      const liMatch = line.match(/^ {0,3}[-*+]\s+(.+)$/);
+      if (liMatch) {
+        inUl = true;
+        inNestedSublist = false;
+        ulDirectLis = [liMatch[1].trim()];
+        continue;
+      }
+    }
+
+    if (/^ {0,3}\d+\.\s+/.test(line)) {
+      flushUlBlock();
+      flushParaBlock();
+      blocks.push({ type: 'other' });
+      continue;
+    }
+
+    paraBuf.push(trimmed);
+  }
+
+  flushUlBlock();
+  flushParaBlock();
+  flushQuoteBlock();
+
+  const usedIds = new Set();
+  const items = [];
   let currentHeadingDepth = 0;
   let hasHeadingSeen = false;
+  let activeLeadInLevel = null;
 
   const allocUniqueId = (baseId) => {
     let uniqueId = baseId;
@@ -138,162 +327,149 @@ function extractPublicTocItemsForSeo(contentMd) {
     return uniqueId;
   };
 
-  const flushQuote = () => {
-    if (quoteBuf.length === 0) return;
-    const rawText = cleanInlineMdForToc(quoteBuf.join(' '));
-    quoteBuf = [];
-    if (!rawText) return;
-    const text = clampTocTitleRtrim(rawText, 64);
-    if (!text) return;
-    const slugged = slugifyTocTitle(rawText.split(/\s+/).slice(0, 7).join(' '));
-    const baseId = slugged ? `quote-${slugged}` : `quote-${items.length + 1}`;
-    const uniqueId = allocUniqueId(baseId);
-    items.push({
-      id: uniqueId,
-      text,
-      tag: 'blockquote',
-      level: Math.min(2, currentHeadingDepth),
-      isQuote: true,
-    });
-  };
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
 
-  const flushParaIntoPending = () => {
-    if (paraBuf.length === 0) return;
-    const joined = cleanInlineMdForToc(paraBuf.join(' '));
-    paraBuf = [];
-    if (joined) pendingLeadPara = joined;
-  };
-
-  const flushPendingParaUl = () => {
-    if (inTargetUl && pendingLeadPara && ulDirectLis.length > 0 && hasLeadInColonForToc(pendingLeadPara)) {
-      const rtrimmedP = pendingLeadPara.replace(/[:\s]+$/u, '').trimEnd() || pendingLeadPara;
-      const pText = clampTocTitleRtrim(rtrimmedP, 72);
-      if (pText) {
-        const pLevel = hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0;
-        const pSlug = slugifyTocTitle(rtrimmedP.split(/\s+/).slice(0, 8).join(' '));
-        const pId = allocUniqueId(pSlug || `section-${items.length + 1}`);
-        items.push({ id: pId, text: pText, tag: 'p', level: pLevel, isQuote: false });
-
-        const liLevel = Math.min(4, pLevel + 1);
-        for (const rawLi of ulDirectLis) {
-          const cleanLi = cleanInlineMdForToc(rawLi);
-          if (!cleanLi) continue;
-          const rtrimmedLi = cleanLi.replace(/[:\s]+$/u, '').trimEnd() || cleanLi;
-          const liText = clampTocTitleRtrim(rtrimmedLi, 64);
-          if (!liText) continue;
-          const liSlug = slugifyTocTitle(rtrimmedLi.split(/\s+/).slice(0, 7).join(' '));
-          const liId = allocUniqueId(liSlug || `item-${items.length + 1}`);
-          items.push({ id: liId, text: liText, tag: 'li', level: liLevel, isQuote: false });
-        }
-      }
-    }
-    inTargetUl = false;
-    inNestedSublist = false;
-    ulDirectLis = [];
-    pendingLeadPara = '';
-  };
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (/^(?:```|~~~)/.test(trimmed)) {
-      flushPendingParaUl();
-      paraBuf = [];
-      flushQuote();
-      inCodeFence = !inCodeFence;
-      continue;
-    }
-    if (inCodeFence) continue;
-
-    if (!trimmed) {
-      flushQuote();
-      flushParaIntoPending();
-      if (inTargetUl) {
-        inNestedSublist = false;
-      }
+    if (block.type === 'hr') {
+      activeLeadInLevel = null;
       continue;
     }
 
-    if (trimmed.startsWith('>')) {
-      flushPendingParaUl();
-      paraBuf = [];
-      const qContent = trimmed.replace(/^>\s?/, '').trim();
-      if (qContent) quoteBuf.push(qContent);
+    if (block.type === 'quote') {
+      const rawText = cleanInlineMdForToc(block.lines.join(' '));
+      if (!rawText) continue;
+      const text = clampTocTitleRtrim(rawText, 64);
+      if (!text) continue;
+      activeLeadInLevel = null;
+      const slugged = slugifyTocTitle(rawText.split(/\s+/).slice(0, 7).join(' '));
+      const baseId = slugged ? `quote-${slugged}` : `quote-${items.length + 1}`;
+      const uniqueId = allocUniqueId(baseId);
+      items.push({
+        id: uniqueId,
+        text,
+        tag: 'blockquote',
+        level: Math.min(2, currentHeadingDepth),
+        isQuote: true,
+      });
       continue;
     }
-    flushQuote();
 
-    const hMatch = trimmed.match(/^(#{2,6})\s+(.+?)\s*#*$/);
-    if (hMatch) {
-      flushPendingParaUl();
-      paraBuf = [];
-      const hLevel = Math.max(0, Math.min(4, hMatch[1].length - 2));
-      const rawText = cleanInlineMdForToc(hMatch[2]);
+    if (block.type === 'heading') {
+      const rawText = cleanInlineMdForToc(block.raw);
       if (!rawText) continue;
       const text = clampTocTitleRtrim(rawText, 72);
       if (!text) continue;
+      activeLeadInLevel = null;
       const uniqueId = allocUniqueId(slugifyTocTitle(rawText) || `section-${items.length + 1}`);
-      currentHeadingDepth = hLevel;
+      currentHeadingDepth = block.depth;
       hasHeadingSeen = true;
-      items.push({ id: uniqueId, text, tag: `h${hMatch[1].length}`, level: hLevel, isQuote: false });
+      items.push({
+        id: uniqueId,
+        text,
+        tag: block.tag,
+        level: block.depth,
+        isQuote: false,
+      });
       continue;
     }
 
-    if (/^#\s+/.test(trimmed) || /^(?:[-*_]\s*){3,}$/.test(trimmed) || /^\|/.test(trimmed)) {
-      flushPendingParaUl();
-      paraBuf = [];
-      continue;
-    }
+    if (block.type === 'para') {
+      const subPoints = block.lines.map((ln) => extractEmphasizedSubPointFromMdLine(ln));
+      const hasSubPoints = subPoints.some(Boolean);
+      const nextBlock = blocks[i + 1];
 
-    const isBulletLine = !/^(?:[-*_]\s*){3,}$/.test(trimmed) && /^ {0,3}[-*+]\s+(.+)$/.test(line);
-    const nestedBulletOrOl = /^ {2,}(?:[-*+]|\d+\.)\s+/.test(line);
+      if (!hasSubPoints && nextBlock && nextBlock.type === 'ul') {
+        const joinedP = cleanInlineMdForToc(block.lines.join(' '));
+        if (joinedP && hasLeadInColonForToc(joinedP)) {
+          const rtrimmedP = joinedP.replace(/[:\s]+$/u, '').trimEnd() || joinedP;
+          const pText = clampTocTitleRtrim(rtrimmedP, 72);
+          if (pText) {
+            const pLevel = hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0;
+            const pSlug = slugifyTocTitle(rtrimmedP.split(/\s+/).slice(0, 8).join(' '));
+            const pId = allocUniqueId(pSlug || `section-${items.length + 1}`);
+            items.push({ id: pId, text: pText, tag: 'p', level: pLevel, isQuote: false });
 
-    if (inTargetUl) {
-      if (nestedBulletOrOl) {
-        inNestedSublist = true;
+            const liLevel = Math.min(4, pLevel + 1);
+            for (const rawLi of nextBlock.directLis) {
+              const cleanLi = cleanInlineMdForToc(rawLi);
+              if (!cleanLi) continue;
+              const rtrimmedLi = cleanLi.replace(/[:\s]+$/u, '').trimEnd() || cleanLi;
+              const liText = clampTocTitleRtrim(rtrimmedLi, 64);
+              if (!liText) continue;
+              const liSlug = slugifyTocTitle(rtrimmedLi.split(/\s+/).slice(0, 7).join(' '));
+              const liId = allocUniqueId(liSlug || `item-${items.length + 1}`);
+              items.push({ id: liId, text: liText, tag: 'li', level: liLevel, isQuote: false });
+            }
+            activeLeadInLevel = null;
+            i += 1;
+          }
+        }
         continue;
       }
-      const topLiMatch = line.match(/^ {0,1}[-*+]\s+(.+)$/);
-      if (topLiMatch && !/^(?:[-*_]\s*){3,}$/.test(trimmed)) {
-        inNestedSublist = false;
-        ulDirectLis.push(topLiMatch[1].trim());
-        continue;
-      }
-      if (/^ {2,}\S/.test(line) && ulDirectLis.length > 0 && !inNestedSublist) {
-        ulDirectLis[ulDirectLis.length - 1] = `${ulDirectLis[ulDirectLis.length - 1]} ${trimmed}`;
-        continue;
-      }
-      flushPendingParaUl();
-    }
 
-    if (!inTargetUl && isBulletLine) {
-      flushParaIntoPending();
-      if (pendingLeadPara && hasLeadInColonForToc(pendingLeadPara)) {
-        const liMatch = line.match(/^ {0,3}[-*+]\s+(.+)$/);
-        if (liMatch) {
-          inTargetUl = true;
-          inNestedSublist = false;
-          ulDirectLis = [liMatch[1].trim()];
-          continue;
+      if (!hasSubPoints && nextBlock && nextBlock.type === 'para') {
+        const joinedP = cleanInlineMdForToc(block.lines.join(' '));
+        if (
+          joinedP &&
+          endsWithLeadInColonForToc(joinedP) &&
+          nextBlock.lines.length > 0 &&
+          extractEmphasizedSubPointFromMdLine(nextBlock.lines[0])
+        ) {
+          const rtrimmedP = joinedP.replace(/[:\s]+$/u, '').trimEnd() || joinedP;
+          const pText = clampTocTitleRtrim(rtrimmedP, 72);
+          if (pText) {
+            const pLevel = hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0;
+            const pSlug = slugifyTocTitle(rtrimmedP.split(/\s+/).slice(0, 8).join(' '));
+            const pId = allocUniqueId(pSlug || `section-${items.length + 1}`);
+            items.push({ id: pId, text: pText, tag: 'p', level: pLevel, isQuote: false });
+            activeLeadInLevel = pLevel;
+          }
+        }
+        continue;
+      }
+
+      if (hasSubPoints) {
+        for (let lIdx = 0; lIdx < block.lines.length; lIdx += 1) {
+          const sub = subPoints[lIdx];
+          if (lIdx === 0 && !sub && block.lines.length > 1 && subPoints[1]) {
+            const firstLineText = cleanInlineMdForToc(block.lines[0]);
+            if (firstLineText && endsWithLeadInColonForToc(firstLineText)) {
+              const rtrimmedP = firstLineText.replace(/[:\s]+$/u, '').trimEnd() || firstLineText;
+              const pText = clampTocTitleRtrim(rtrimmedP, 72);
+              if (pText) {
+                const pLevel = hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0;
+                const pSlug = slugifyTocTitle(rtrimmedP.split(/\s+/).slice(0, 8).join(' '));
+                const pId = allocUniqueId(pSlug || `section-${items.length + 1}`);
+                items.push({ id: pId, text: pText, tag: 'p', level: pLevel, isQuote: false });
+                activeLeadInLevel = pLevel;
+              }
+            }
+          }
+
+          if (sub) {
+            const subLevel =
+              activeLeadInLevel !== null
+                ? Math.min(4, activeLeadInLevel + 1)
+                : hasHeadingSeen
+                ? Math.min(4, currentHeadingDepth + 1)
+                : 0;
+            const subText = clampTocTitleRtrim(sub.seed, 64);
+            if (!subText) continue;
+            const subSlug = slugifyTocTitle(sub.seed.split(/\s+/).slice(0, 7).join(' '));
+            const subId = allocUniqueId(subSlug || `item-${items.length + 1}`);
+            items.push({
+              id: subId,
+              text: subText,
+              tag: sub.tag,
+              level: subLevel,
+              isQuote: false,
+            });
+          }
         }
       }
-      pendingLeadPara = '';
-      continue;
     }
-
-    if (/^ {0,3}\d+\.\s+/.test(line)) {
-      flushPendingParaUl();
-      paraBuf = [];
-      continue;
-    }
-
-    if (pendingLeadPara && paraBuf.length === 0) {
-      pendingLeadPara = '';
-    }
-    paraBuf.push(trimmed);
   }
 
-  flushPendingParaUl();
-  flushQuote();
   return items;
 }
 
@@ -666,6 +842,91 @@ function buildPageJsonLd(meta, baseUrl, publishedNotes) {
           })),
         },
       ],
+    };
+  }
+
+  if (meta.kind === 'tags') {
+    const tagCounts = new Map();
+    for (const n of publishedNotes || []) {
+      const seen = new Set();
+      for (const raw of Array.isArray(n.tags) ? n.tags : []) {
+        const clean = String(raw || '').trim();
+        if (!clean || seen.has(clean)) continue;
+        seen.add(clean);
+        tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
+      }
+    }
+    const tagEntries = Array.from(tagCounts.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+
+    const collectionEntity = {
+      '@type': 'CollectionPage',
+      '@id': `${meta.canonicalUrl}#webpage`,
+      name: meta.title,
+      description: meta.description,
+      url: meta.canonicalUrl,
+      inLanguage: inLang,
+      ...(tagEntries.length > 0
+        ? {
+            keywords: tagEntries
+              .slice(0, 12)
+              .map((item) => item.tag)
+              .join(', '),
+            mainEntity: {
+              '@type': 'ItemList',
+              '@id': `${meta.canonicalUrl}#topics`,
+              name: en ? 'Topic & Tag Directory' : 'Direktori Topik & Tag',
+              numberOfItems: tagEntries.length,
+              itemListElement: tagEntries.slice(0, 50).map((item, idx) => ({
+                '@type': 'ListItem',
+                position: idx + 1,
+                name: `#${item.tag} (${item.count})`,
+                url: `${homeUrl}?tag=${encodeURIComponent(item.tag)}`,
+              })),
+            },
+          }
+        : {}),
+    };
+
+    const graphNodes = [collectionEntity];
+    if (Array.isArray(publishedNotes) && publishedNotes.length > 0) {
+      graphNodes.push({
+        '@type': 'ItemList',
+        '@id': `${meta.canonicalUrl}#notes`,
+        name: en ? 'Indexed Notes' : 'Catatan Terindeks',
+        numberOfItems: publishedNotes.length,
+        itemListElement: publishedNotes.slice(0, 25).map((n, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: stripOuterQuotes(n.title),
+          url: baseUrl
+            ? `${baseUrl}/note/${encodeURIComponent(n.slug)}`
+            : `/note/${encodeURIComponent(n.slug)}`,
+        })),
+      });
+    }
+    graphNodes.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: en ? 'Home' : 'Beranda',
+          item: homeUrl,
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: en ? 'Tag Archive' : 'Arsip Tag',
+          item: meta.canonicalUrl,
+        },
+      ],
+    });
+
+    return {
+      '@context': 'https://schema.org',
+      '@graph': graphNodes,
     };
   }
 
@@ -1062,14 +1323,47 @@ Sitemap: ${baseUrl}/sitemap.xml
     'utf8'
   );
 
+  const tagCountsForBuild = new Map();
+  for (const n of localNotes) {
+    const seen = new Set();
+    for (const raw of Array.isArray(n.tags) ? n.tags : []) {
+      const clean = String(raw || '').trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      tagCountsForBuild.set(clean, (tagCountsForBuild.get(clean) || 0) + 1);
+    }
+  }
+  const sortedBuildTags = Array.from(tagCountsForBuild.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([t]) => t);
+  const topTagSampleForBuild = sortedBuildTags
+    .slice(0, 4)
+    .map((t) => `#${t}`)
+    .join(', ');
+
   let prerenderCount = 1;
   // Pre-render halaman statis publik (tags, about, contact, dll.) agar berstatus HTTP 200 OK
   const viewConfigs = {
     tags: {
-      title: en ? 'Tag Archive' : 'Arsip Tag',
-      description: en
-        ? `Browse all ${siteName} technical notes organized by topic and tags.`
-        : `Jelajahi seluruh catatan di ${siteName} berdasarkan topik dan tag.`,
+      title:
+        sortedBuildTags.length > 0
+          ? en
+            ? `Tag Archive (${sortedBuildTags.length} Topics)`
+            : `Arsip Tag (${sortedBuildTags.length} Topik)`
+          : en
+          ? 'Tag Archive'
+          : 'Arsip Tag',
+      description:
+        sortedBuildTags.length > 0
+          ? clampSentence(
+              en
+                ? `Browse ${localNotes.length} curated notes across ${sortedBuildTags.length} topics on ${siteName}, including ${topTagSampleForBuild}. Structured tag index for fast topic discovery.`
+                : `Jelajahi ${localNotes.length} catatan dalam ${sortedBuildTags.length} topik di ${siteName}, termasuk ${topTagSampleForBuild}. Direktori tag terstruktur untuk navigasi cepat.`,
+              158
+            )
+          : en
+          ? `Browse all ${siteName} technical notes and developer guides organized cleanly by topic and tags for structured discovery.`
+          : `Jelajahi seluruh catatan teknis dan panduan developer di ${siteName} yang dikelompokkan rapi berdasarkan topik dan tag.`,
     },
     about: {
       title: en ? 'About Us' : 'Tentang Kami',
@@ -1120,7 +1414,7 @@ Sitemap: ${baseUrl}/sitemap.xml
     fs.mkdirSync(viewDir, { recursive: true });
     const pageMeta = {
       ...homeMeta,
-      kind: 'page',
+      kind: view === 'tags' ? 'tags' : 'page',
       title: `${info.title} — ${siteName}`,
       ogTitle: `${info.title} — ${siteName}`,
       description: info.description,

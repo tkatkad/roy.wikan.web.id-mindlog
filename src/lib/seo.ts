@@ -167,6 +167,31 @@ export function isPlainSpaClick(e: {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
+function clampSeoDescription(text: string, maxLen = 158): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 1);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const cut = lastSpace > Math.floor(maxLen * 0.5) ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.replace(/[.,;:!?\-–—"'“”]+$/, '').trim()}…`;
+}
+
+function collectTagStats(publishedNotes: Note[]): Array<{ tag: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const n of publishedNotes) {
+    const seen = new Set<string>();
+    for (const raw of n.tags || []) {
+      const clean = raw.trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      counts.set(clean, (counts.get(clean) || 0) + 1);
+    }
+  }
+  return Array.from(counts.entries())
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
 /**
  * Memperbarui <html lang>, hreflang, <title>, meta description, meta robots,
  * OpenGraph (termasuk og:locale), Canonical, dan menyuntikkan <script type="application/ld+json">.
@@ -174,7 +199,7 @@ export function isPlainSpaClick(e: {
  */
 export function applyAutoSeo(
   config: DevLogConfig,
-  options: { note?: Note | null; view?: SeoViewType; notes?: Note[] }
+  options: { note?: Note | null; view?: SeoViewType; notes?: Note[]; selectedTag?: string }
 ): Record<string, unknown> {
   const baseUrl = (config.site.baseUrl || window.location.origin).replace(/\/+$/, '');
   const siteTitle = config.site.title || 'Mind Log';
@@ -188,7 +213,10 @@ export function applyAutoSeo(
 
   const isAdmin = options.view === 'admin';
   const note = options.note;
+  const activeTagFilter =
+    options.view === 'home' || !options.view ? (options.selectedTag || '').trim() : '';
   const publishedNotes = (options.notes || []).filter((n) => n.status === 'published');
+  const tagStats = collectTagStats(publishedNotes);
   const d1WorkerUrl = config.storageMode === 'd1' ? config.d1.workerUrl : '';
   const frontpageCopy = buildFrontpageSocialCopy(config.site, publishedNotes);
   const articleCopy = note ? buildArticleSocialCopy(note, config.site) : null;
@@ -245,15 +273,60 @@ export function applyAutoSeo(
     schemaType = 'WebPage';
     currentBreadcrumbName = 'Sitemap & JSON-LD';
   } else if (options.view === 'tags') {
-    pageTitle = en ? `Tag Archive | ${siteTitle}` : `Arsip Tag | ${siteTitle}`;
+    const totalTags = tagStats.length;
+    const topTagList = tagStats
+      .slice(0, 4)
+      .map((item) => `#${item.tag}`)
+      .join(', ');
+    pageTitle =
+      totalTags > 0
+        ? en
+          ? `Tag Archive (${totalTags} Topics) | ${siteTitle}`
+          : `Arsip Tag (${totalTags} Topik) | ${siteTitle}`
+        : en
+        ? `Tag Archive | ${siteTitle}`
+        : `Arsip Tag | ${siteTitle}`;
     ogTitle = pageTitle;
-    description = en
-      ? `Browse all ${siteTitle} technical notes organized by topic and tags.`
-      : `Jelajahi seluruh catatan ${siteTitle} yang dikelompokkan berdasarkan topik dan tag.`;
+    description =
+      totalTags > 0
+        ? clampSeoDescription(
+            en
+              ? `Browse ${publishedNotes.length} curated notes across ${totalTags} topics on ${siteTitle}, including ${topTagList}. Structured tag index for fast topic discovery.`
+              : `Jelajahi ${publishedNotes.length} catatan dalam ${totalTags} topik di ${siteTitle}, termasuk ${topTagList}. Direktori tag terstruktur untuk navigasi cepat.`
+          )
+        : en
+        ? `Browse all ${siteTitle} technical notes and developer guides organized cleanly by topic and tags for structured discovery.`
+        : `Jelajahi seluruh catatan teknis dan panduan developer di ${siteTitle} yang dikelompokkan rapi berdasarkan topik dan tag.`;
     ogDescription = description;
     canonicalUrl = buildPagePublicUrl(baseUrl, 'tags');
     schemaType = 'CollectionPage';
     currentBreadcrumbName = en ? 'Tag Archive' : 'Arsip Tag';
+  } else if (activeTagFilter) {
+    const tagMatches = publishedNotes
+      .filter((n) => (n.tags || []).some((t) => t.toLowerCase() === activeTagFilter.toLowerCase()))
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    const firstTitle = tagMatches[0]?.title?.trim();
+    pageTitle = en
+      ? `Topic #${activeTagFilter} (${tagMatches.length}) | ${siteTitle}`
+      : `Topik #${activeTagFilter} (${tagMatches.length}) | ${siteTitle}`;
+    ogTitle = pageTitle;
+    description = clampSeoDescription(
+      en
+        ? `Explore ${tagMatches.length} curated ${tagMatches.length === 1 ? 'note' : 'notes'} tagged #${activeTagFilter} on ${siteTitle}${
+            firstTitle
+              ? `, starting with "${firstTitle}". Organized insights and practical guides.`
+              : '. Organized developer insights and structured guides.'
+          }`
+        : `Jelajahi ${tagMatches.length} catatan bertopik #${activeTagFilter} di ${siteTitle}${
+            firstTitle
+              ? `, termasuk "${firstTitle}". Kumpulan panduan teknis dan catatan terstruktur.`
+              : '. Kumpulan panduan teknis dan catatan terstruktur.'
+          }`
+    );
+    ogDescription = description;
+    canonicalUrl = `${buildPagePublicUrl(baseUrl, 'home')}?tag=${encodeURIComponent(activeTagFilter)}`;
+    schemaType = 'CollectionPage';
+    currentBreadcrumbName = `#${activeTagFilter}`;
   } else if (options.view === 'about') {
     pageTitle = en ? `About Us | ${siteTitle}` : `Tentang Kami | ${siteTitle}`;
     ogTitle = pageTitle;
@@ -536,6 +609,69 @@ export function applyAutoSeo(
       '@context': 'https://schema.org',
       '@graph': graphNodes,
     };
+  } else if (activeTagFilter) {
+    const tagMatches = publishedNotes
+      .filter((n) => (n.tags || []).some((t) => t.toLowerCase() === activeTagFilter.toLowerCase()))
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    const tagsArchiveUrl = buildPagePublicUrl(baseUrl, 'tags');
+
+    jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          '@id': `${canonicalUrl}#collection`,
+          name: pageTitle,
+          description,
+          url: canonicalUrl,
+          inLanguage: resolvedLang,
+          keywords: activeTagFilter,
+          author: {
+            '@type': 'Person',
+            name: siteAuthor,
+          },
+          publisher: publisherObj,
+          ...(tagMatches.length > 0
+            ? {
+                mainEntity: {
+                  '@type': 'ItemList',
+                  name: en ? `Notes tagged #${activeTagFilter}` : `Catatan bertopik #${activeTagFilter}`,
+                  numberOfItems: tagMatches.length,
+                  itemListElement: tagMatches.slice(0, 30).map((n, idx) => ({
+                    '@type': 'ListItem',
+                    position: idx + 1,
+                    name: n.title,
+                    url: buildNotePublicUrl(baseUrl, n.slug),
+                  })),
+                },
+              }
+            : {}),
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: en ? 'Home' : 'Beranda',
+              item: homeUrl,
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: en ? 'Tag Archive' : 'Arsip Tag',
+              item: tagsArchiveUrl,
+            },
+            {
+              '@type': 'ListItem',
+              position: 3,
+              name: `#${activeTagFilter}`,
+              item: canonicalUrl,
+            },
+          ],
+        },
+      ],
+    };
   } else if (options.view === 'home' || !options.view) {
     const allFrontpageItems = [
       ...publishedNotes.map((n) => ({
@@ -608,23 +744,47 @@ export function applyAutoSeo(
       publisher: publisherObj,
     };
 
-    if (options.view === 'tags' && publishedNotes.length > 0) {
-      pageEntity.mainEntity = {
-        '@type': 'ItemList',
-        numberOfItems: publishedNotes.length,
-        itemListElement: publishedNotes.map((n, idx) => ({
-          '@type': 'ListItem',
-          position: idx + 1,
-          name: n.title,
-          url: buildNotePublicUrl(baseUrl, n.slug),
-        })),
-      };
+    const extraGraphNodes: Record<string, unknown>[] = [];
+    if (options.view === 'tags') {
+      if (tagStats.length > 0) {
+        pageEntity.keywords = tagStats
+          .slice(0, 12)
+          .map((item) => item.tag)
+          .join(', ');
+        pageEntity.mainEntity = {
+          '@type': 'ItemList',
+          '@id': `${canonicalUrl}#topics`,
+          name: en ? 'Topic & Tag Directory' : 'Direktori Topik & Tag',
+          numberOfItems: tagStats.length,
+          itemListElement: tagStats.slice(0, 50).map((item, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: `#${item.tag} (${item.count})`,
+            url: `${homeUrl}?tag=${encodeURIComponent(item.tag)}`,
+          })),
+        };
+      }
+      if (publishedNotes.length > 0) {
+        extraGraphNodes.push({
+          '@type': 'ItemList',
+          '@id': `${canonicalUrl}#notes`,
+          name: en ? 'Indexed Notes' : 'Catatan Terindeks',
+          numberOfItems: publishedNotes.length,
+          itemListElement: publishedNotes.slice(0, 25).map((n, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: n.title,
+            url: buildNotePublicUrl(baseUrl, n.slug),
+          })),
+        });
+      }
     }
 
     jsonLd = {
       '@context': 'https://schema.org',
       '@graph': [
         pageEntity,
+        ...extraGraphNodes,
         {
           '@type': 'BreadcrumbList',
           itemListElement: [

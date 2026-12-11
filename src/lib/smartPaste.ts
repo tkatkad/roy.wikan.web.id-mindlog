@@ -10,6 +10,7 @@ export type FormatMode = 'auto' | 'whatsapp' | 'ai' | 'cleanup';
 export interface FormatOptions {
   stripWaHeaders?: boolean;
   unwrapLines?: boolean;
+  en?: boolean;
 }
 
 export interface FormatResult {
@@ -118,7 +119,7 @@ export function cleanAndFormatText(
   mode: FormatMode = 'auto',
   options: FormatOptions = {}
 ): FormatResult {
-  const { stripWaHeaders = true, unwrapLines = false } = options;
+  const { stripWaHeaders = true, unwrapLines = false, en = false } = options;
 
   if (!raw || !raw.trim()) {
     return {
@@ -138,11 +139,15 @@ export function cleanAndFormatText(
   const invisibleMatches = text.match(/[\u200B-\u200D\uFEFF\uE000-\uF8FF]/g);
   if (invisibleMatches && invisibleMatches.length > 0) {
     text = text.replace(/[\u200B-\u200D\uFEFF\uE000-\uF8FF]/g, '');
-    changes.push(`Hapus ${invisibleMatches.length} karakter tak terlihat`);
+    changes.push(
+      en
+        ? `Removed ${invisibleMatches.length} invisible characters`
+        : `Hapus ${invisibleMatches.length} karakter tak terlihat`
+    );
   }
   if (/\u00A0/.test(text)) {
     text = text.replace(/\u00A0/g, ' ');
-    changes.push('Normalisasi spasi non-breaking');
+    changes.push(en ? 'Normalized non-breaking spaces' : 'Normalisasi spasi non-breaking');
   }
 
   const applyWaRules = mode === 'whatsapp' || mode === 'auto';
@@ -233,13 +238,17 @@ export function cleanAndFormatText(
 
     if (inCodeBlock) {
       out.push('```');
-      changes.push('Menutup blok kode yang terpotong');
+      changes.push(en ? 'Closed unclosed code block' : 'Menutup blok kode yang terpotong');
     }
     if (aiUiRemoved > 0) {
-      changes.push(`Hapus ${aiUiRemoved} label UI salin kode`);
+      changes.push(
+        en
+          ? `Removed ${aiUiRemoved} copy-code UI labels`
+          : `Hapus ${aiUiRemoved} label UI salin kode`
+      );
     }
     if (headingFixed > 0) {
-      changes.push('Rapikan spasi judul (heading)');
+      changes.push(en ? 'Formatted heading spacing' : 'Rapikan spasi judul (heading)');
     }
 
     text = out.join('\n');
@@ -261,7 +270,11 @@ export function cleanAndFormatText(
     return `${num}. `;
   });
   if (bulletCount > 0) {
-    changes.push(`Ubah ${bulletCount} simbol poin menjadi list Markdown`);
+    changes.push(
+      en
+        ? `Converted ${bulletCount} bullet symbols to Markdown lists`
+        : `Ubah ${bulletCount} simbol poin menjadi list Markdown`
+    );
   }
 
   // 5. Transformasi gaya WhatsApp
@@ -277,7 +290,11 @@ export function cleanAndFormatText(
         return '';
       });
       if (headerCount > 0) {
-        changes.push(`Hapus ${headerCount} timestamp/header chat WA`);
+        changes.push(
+          en
+            ? `Removed ${headerCount} WhatsApp timestamps/headers`
+            : `Hapus ${headerCount} timestamp/header chat WA`
+        );
       }
     }
 
@@ -306,7 +323,11 @@ export function cleanAndFormatText(
     });
 
     if (waStyleCount > 0) {
-      changes.push(`Konversi ${waStyleCount} format tebal/miring/coret WA`);
+      changes.push(
+        en
+          ? `Converted ${waStyleCount} WhatsApp bold/italic/strikethrough styles`
+          : `Konversi ${waStyleCount} format tebal/miring/coret WA`
+      );
     }
   }
 
@@ -315,7 +336,11 @@ export function cleanAndFormatText(
     const unwrapped = unwrapBrokenParagraphLines(text);
     text = unwrapped.result;
     if (unwrapped.count > 0) {
-      changes.push(`Gabungkan ${unwrapped.count} baris kalimat terpotong`);
+      changes.push(
+        en
+          ? `Merged ${unwrapped.count} broken line wraps`
+          : `Gabungkan ${unwrapped.count} baris kalimat terpotong`
+      );
     }
   }
 
@@ -330,9 +355,11 @@ export function cleanAndFormatText(
     .trim();
 
   if (text !== beforeWs && changes.length === 0) {
-    changes.push('Rapikan spasi & jarak antarparagraf');
+    changes.push(
+      en ? 'Cleaned whitespace & paragraph spacing' : 'Rapikan spasi & jarak antarparagraf'
+    );
   } else if (text !== beforeWs && /\n{3,}/.test(raw)) {
-    changes.push('Rapikan baris kosong menumpuk');
+    changes.push(en ? 'Removed extra blank lines' : 'Rapikan baris kosong menumpuk');
   }
 
   const changed = text !== raw.trim();

@@ -10,6 +10,7 @@ import {
   markRemoteConfigSynced,
   normalizeWorkerBaseUrl,
 } from '../config';
+import { isEnglishLang } from '../i18n';
 import {
   countLockedBlocks,
   parseMarkdownWithFrontmatter,
@@ -71,7 +72,7 @@ function coercePreloadedNote(raw: unknown): Note | null {
       item.coverDisplayMode === 'card-og-only' || item.coverDisplayMode === 'poster'
         ? item.coverDisplayMode
         : undefined,
-    author: typeof item.author === 'string' && item.author ? item.author : 'Penulis',
+    author: typeof item.author === 'string' && item.author ? item.author : 'Developer Owner',
     readingTimeMin:
       Number.isFinite(Number(item.readingTimeMin)) && Number(item.readingTimeMin) >= 1
         ? Math.floor(Number(item.readingTimeMin))
@@ -249,11 +250,19 @@ export class StorageAdapter {
     return this.isD1Configured && !this.d1Token && isDevPreviewEnvironment();
   }
 
+  private get en(): boolean {
+    return isEnglishLang(this.config.site.language);
+  }
+
   public getActiveBackendLabel(): string {
-    if (this.isDevLocalD1Fallback) return 'Cloudflare D1 + Dev Preview Lokal';
+    if (this.isDevLocalD1Fallback) {
+      return this.en ? 'Cloudflare D1 + Local Dev Preview' : 'Cloudflare D1 + Dev Preview Lokal';
+    }
     if (this.isD1Configured) return 'Cloudflare D1 + Worker (Mode B)';
     if (this.isGitHubConfigured) return 'GitHub Repository (Mode A)';
-    return 'Penyimpanan Browser Lokal (Pratinjau)';
+    return this.en
+      ? 'Local Browser Storage (Preview)'
+      : 'Penyimpanan Browser Lokal (Pratinjau)';
   }
 
   /**
@@ -338,7 +347,13 @@ export class StorageAdapter {
           { headers }
         );
         if (res.status === 404) return null;
-        if (!res.ok) throw new Error('Gagal memuat catatan dari Cloudflare D1.');
+        if (!res.ok) {
+          throw new Error(
+            this.en
+              ? 'Failed to load note from Cloudflare D1.'
+              : 'Gagal memuat catatan dari Cloudflare D1.'
+          );
+        }
         const data = (await res.json()) as { note: Note };
         return normalizeNote(data.note);
       } catch (err) {
@@ -361,7 +376,11 @@ export class StorageAdapter {
 
     if (this.isD1Configured && !this.isDevLocalD1Fallback) {
       if (!this.d1Token) {
-        throw new Error('Token Admin Worker diperlukan untuk menyimpan ke Cloudflare D1.');
+        throw new Error(
+          this.en
+            ? 'Worker Admin Token is required to save to Cloudflare D1.'
+            : 'Token Admin Worker diperlukan untuk menyimpan ke Cloudflare D1.'
+        );
       }
       const res = await fetch(`${this.config.d1.workerUrl}/api/notes`, {
         method: 'POST',
@@ -373,7 +392,12 @@ export class StorageAdapter {
       });
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || 'Gagal menyimpan catatan ke Cloudflare D1.');
+        throw new Error(
+          errBody.error ||
+            (this.en
+              ? 'Failed to save note to Cloudflare D1.'
+              : 'Gagal menyimpan catatan ke Cloudflare D1.')
+        );
       }
       const data = (await res.json()) as { note: Note };
       return normalizeNote(data.note);
@@ -395,7 +419,11 @@ export class StorageAdapter {
   async deleteNote(slug: string): Promise<void> {
     if (this.isD1Configured && !this.isDevLocalD1Fallback) {
       if (!this.d1Token) {
-        throw new Error('Token Admin Worker diperlukan untuk menghapus catatan di D1.');
+        throw new Error(
+          this.en
+            ? 'Worker Admin Token is required to delete notes in D1.'
+            : 'Token Admin Worker diperlukan untuk menghapus catatan di D1.'
+        );
       }
       const res = await fetch(
         `${this.config.d1.workerUrl}/api/notes/${encodeURIComponent(slug)}`,
@@ -406,7 +434,13 @@ export class StorageAdapter {
           },
         }
       );
-      if (!res.ok) throw new Error('Gagal menghapus catatan dari Cloudflare D1.');
+      if (!res.ok) {
+        throw new Error(
+          this.en
+            ? 'Failed to delete note from Cloudflare D1.'
+            : 'Gagal menghapus catatan dari Cloudflare D1.'
+        );
+      }
       return;
     }
 
@@ -434,7 +468,11 @@ export class StorageAdapter {
   async uploadImage(img: CompressedImageResult): Promise<string> {
     if (this.isD1Configured && !this.isDevLocalD1Fallback) {
       if (!this.d1Token) {
-        throw new Error('Login Admin Worker diperlukan untuk mengunggah gambar ke D1.');
+        throw new Error(
+          this.en
+            ? 'Worker Admin login is required to upload images to D1.'
+            : 'Login Admin Worker diperlukan untuk mengunggah gambar ke D1.'
+        );
       }
       const res = await fetch(`${this.config.d1.workerUrl}/api/images`, {
         method: 'POST',
@@ -451,7 +489,12 @@ export class StorageAdapter {
       });
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || 'Gagal mengunggah gambar ke Cloudflare D1.');
+        throw new Error(
+          errBody.error ||
+            (this.en
+              ? 'Failed to upload image to Cloudflare D1.'
+              : 'Gagal mengunggah gambar ke Cloudflare D1.')
+        );
       }
       const data = (await res.json()) as { url: string };
       return data.url.startsWith('http') ? data.url : `${this.config.d1.workerUrl}${data.url}`;
@@ -554,21 +597,29 @@ export class StorageAdapter {
   // ---------------------------------------------------------------------------
   async syncSeoFilesToGitHub(notes: Note[]): Promise<void> {
     if (!this.isGitHubConfigured || !this.githubToken) {
-      throw new Error('Konfigurasi GitHub & Token diperlukan untuk sinkronisasi file SEO ke repo.');
+      throw new Error(
+        this.en
+          ? 'GitHub repository config & token are required to sync SEO files.'
+          : 'Konfigurasi GitHub & Token diperlukan untuk sinkronisasi file SEO ke repo.'
+      );
     }
     const baseUrl = this.config.site.baseUrl || window.location.origin;
     const sitemapXml = generateSitemapXml(notes, baseUrl);
     const robotsTxt = generateRobotsTxt(baseUrl);
 
-    await this.putGitHubFile('public/sitemap.xml', sitemapXml, 'chore(seo): perbarui sitemap.xml otomatis');
-    await this.putGitHubFile('public/robots.txt', robotsTxt, 'chore(seo): perbarui robots.txt otomatis');
+    await this.putGitHubFile('public/sitemap.xml', sitemapXml, 'chore(seo): update sitemap.xml');
+    await this.putGitHubFile('public/robots.txt', robotsTxt, 'chore(seo): update robots.txt');
   }
 
   async syncAdsTxtToGitHub(adsTxtContent: string): Promise<void> {
     if (!this.isGitHubConfigured || !this.githubToken) {
-      throw new Error('Konfigurasi GitHub & Token diperlukan untuk commit public/ads.txt ke repo.');
+      throw new Error(
+        this.en
+          ? 'GitHub repository config & token are required to commit public/ads.txt.'
+          : 'Konfigurasi GitHub & Token diperlukan untuk commit public/ads.txt ke repo.'
+      );
     }
-    await this.putGitHubFile('public/ads.txt', adsTxtContent, 'chore(adsense): perbarui public/ads.txt');
+    await this.putGitHubFile('public/ads.txt', adsTxtContent, 'chore(adsense): update public/ads.txt');
   }
 
   // ---------------------------------------------------------------------------
@@ -670,10 +721,15 @@ export class StorageAdapter {
         });
         if (!res.ok) {
           const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          const enCfg = isEnglishLang(cfg.site.language);
           return {
             synced: false,
             target: 'd1',
-            error: errBody.error || `Worker menolak penyimpanan config (${res.status}).`,
+            error:
+              errBody.error ||
+              (enCfg
+                ? `Worker rejected saving config (${res.status}).`
+                : `Worker menolak penyimpanan config (${res.status}).`),
           };
         }
         const data = (await res.json()) as {
@@ -694,11 +750,13 @@ export class StorageAdapter {
           updatedAt: data.updatedAt || null,
         };
       } catch {
+        const enCfg = isEnglishLang(cfg.site.language);
         return {
           synced: false,
           target: 'd1',
-          error:
-            'Koneksi ke Cloudflare Worker gagal saat sinkronisasi config (periksa CORS ALLOWED_ORIGIN).',
+          error: enCfg
+            ? 'Connection to Cloudflare Worker failed while syncing config (check CORS ALLOWED_ORIGIN).'
+            : 'Koneksi ke Cloudflare Worker gagal saat sinkronisasi config (periksa CORS ALLOWED_ORIGIN).',
         };
       }
     }
@@ -719,7 +777,7 @@ export class StorageAdapter {
         await tempAdapter.putGitHubFile(
           'public/config.js',
           exportConfigJsContent(cfg),
-          'chore(config): perbarui tampilan & identitas situs'
+          'chore(config): update site appearance & identity'
         );
         const nowIso = new Date().toISOString();
         markRemoteConfigSynced({ site: cfg.site, adsense: cfg.adsense }, nowIso);
@@ -729,12 +787,15 @@ export class StorageAdapter {
           updatedAt: nowIso,
         };
       } catch (err) {
+        const enCfg = isEnglishLang(cfg.site.language);
         return {
           synced: false,
           target: 'github',
           error:
             err instanceof Error
               ? err.message
+              : enCfg
+              ? 'Failed to commit public/config.js to GitHub repository.'
               : 'Gagal commit public/config.js ke repository GitHub.',
         };
       }
@@ -820,7 +881,7 @@ export class StorageAdapter {
     for (const log of logs) {
       if (log.viewerType === 'bot') {
         botViews++;
-        const bName = log.botName || 'CrawlerLainnya';
+        const bName = log.botName || (this.en ? 'OtherCrawler' : 'CrawlerLainnya');
         const prev = crawlerMap.get(bName);
         crawlerMap.set(bName, {
           count: (prev?.count || 0) + 1,
@@ -944,7 +1005,7 @@ export class StorageAdapter {
         const json = (await fileRes.json()) as { content: string; sha: string };
         const rawText = base64ToUtf8(json.content);
         const slugFallback = file.name.replace(/\.md$/, '');
-        const parsed = parseMarkdownWithFrontmatter(rawText, slugFallback);
+        const parsed = parseMarkdownWithFrontmatter(rawText, slugFallback, this.en);
         parsed.sha = json.sha;
         return normalizeNote(parsed);
       })
@@ -993,7 +1054,12 @@ export class StorageAdapter {
 
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { message?: string };
-      throw new Error(err.message || `Gagal menulis file ${cleanPath} ke GitHub.`);
+      throw new Error(
+        err.message ||
+          (this.en
+            ? `Failed to write ${cleanPath} to GitHub.`
+            : `Gagal menulis file ${cleanPath} ke GitHub.`)
+      );
     }
 
     const result = (await res.json()) as { content?: { sha?: string } };
@@ -1039,7 +1105,11 @@ export class StorageAdapter {
     });
 
     if (!res.ok) {
-      throw new Error('Gagal menghapus file catatan dari repository GitHub.');
+      throw new Error(
+        this.en
+          ? 'Failed to delete note file from GitHub repository.'
+          : 'Gagal menghapus file catatan dari repository GitHub.'
+      );
     }
   }
 
@@ -1143,13 +1213,22 @@ export class StorageAdapter {
     }
     const qs = includeDrafts ? '?includeDrafts=1' : '';
     const res = await fetch(`${this.config.d1.workerUrl}/api/notes${qs}`, { headers });
-    if (!res.ok) throw new Error('Gagal mengambil catatan dari Cloudflare D1.');
+    if (!res.ok) {
+      throw new Error(
+        this.en
+          ? 'Failed to fetch notes from Cloudflare D1.'
+          : 'Gagal mengambil catatan dari Cloudflare D1.'
+      );
+    }
     const data = (await res.json()) as { notes: Note[] };
     return (data.notes || []).map(normalizeNote);
   }
 }
 
-export async function verifyGitHubToken(token: string): Promise<{ login: string; name?: string }> {
+export async function verifyGitHubToken(
+  token: string,
+  en = false
+): Promise<{ login: string; name?: string }> {
   const res = await fetch('https://api.github.com/user', {
     headers: {
       Accept: 'application/vnd.github+json',
@@ -1157,12 +1236,20 @@ export async function verifyGitHubToken(token: string): Promise<{ login: string;
     },
   });
   if (!res.ok) {
-    throw new Error('GitHub Personal Access Token tidak valid atau kedaluwarsa.');
+    throw new Error(
+      en
+        ? 'Invalid or expired GitHub Personal Access Token.'
+        : 'GitHub Personal Access Token tidak valid atau kedaluwarsa.'
+    );
   }
   return (await res.json()) as { login: string; name?: string };
 }
 
-export async function verifyD1Secret(workerUrl: string, token: string): Promise<boolean> {
+export async function verifyD1Secret(
+  workerUrl: string,
+  token: string,
+  en = false
+): Promise<boolean> {
   const cleanUrl = normalizeWorkerBaseUrl(workerUrl);
   let res: Response;
   try {
@@ -1176,17 +1263,27 @@ export async function verifyD1Secret(workerUrl: string, token: string): Promise<
   } catch {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     throw new Error(
-      `Koneksi ke Worker (${cleanUrl}) diblokir oleh CORS atau jaringan. Pastikan variabel ALLOWED_ORIGIN di Cloudflare Worker sudah menyertakan "${origin}" (atau "*" sementara untuk uji coba).`
+      en
+        ? `Connection to Worker (${cleanUrl}) was blocked by CORS or network error. Ensure ALLOWED_ORIGIN in Cloudflare Worker includes "${origin}" (or "*" temporarily for testing).`
+        : `Koneksi ke Worker (${cleanUrl}) diblokir oleh CORS atau jaringan. Pastikan variabel ALLOWED_ORIGIN di Cloudflare Worker sudah menyertakan "${origin}" (atau "*" sementara untuk uji coba).`
     );
   }
   if (!res.ok) {
     const errBody = (await res.json().catch(() => ({}))) as { error?: string };
     if (res.status === 429) {
       throw new Error(
-        errBody.error || 'Terlalu banyak percobaan login gagal. Akses diblokir sementara oleh server.'
+        errBody.error ||
+          (en
+            ? 'Too many failed login attempts. Access temporarily blocked by server.'
+            : 'Terlalu banyak percobaan login gagal. Akses diblokir sementara oleh server.')
       );
     }
-    throw new Error(errBody.error || 'Token Editor Room Worker ditolak oleh server Cloudflare.');
+    throw new Error(
+      errBody.error ||
+        (en
+          ? 'Worker Editor Room token rejected by Cloudflare server.'
+          : 'Token Editor Room Worker ditolak oleh server Cloudflare.')
+    );
   }
   return true;
 }

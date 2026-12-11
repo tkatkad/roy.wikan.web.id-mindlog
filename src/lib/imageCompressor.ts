@@ -6,8 +6,15 @@ import type { CompressedImageResult } from '../types/note';
  */
 export async function compressImageToWebP(
   file: File,
-  options: { maxWidth?: number; maxBytes?: number; initialQuality?: number; format?: 'webp' | 'jpeg' } = {}
+  options: {
+    maxWidth?: number;
+    maxBytes?: number;
+    initialQuality?: number;
+    format?: 'webp' | 'jpeg';
+    en?: boolean;
+  } = {}
 ): Promise<CompressedImageResult> {
+  const en = Boolean(options.en);
   const maxWidth = options.maxWidth ?? 1440;
   const outputMime = options.format === 'jpeg' ? 'image/jpeg' : 'image/webp';
   const outputExt = outputMime === 'image/jpeg' ? 'jpg' : 'webp';
@@ -25,7 +32,11 @@ export async function compressImageToWebP(
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    throw new Error('Browser tidak mendukung Canvas 2D untuk kompresi gambar.');
+    throw new Error(
+      en
+        ? 'Your browser does not support Canvas 2D for image compression.'
+        : 'Browser tidak mendukung Canvas 2D untuk kompresi gambar.'
+    );
   }
   if (outputMime === 'image/jpeg') {
     ctx.fillStyle = '#ffffff';
@@ -39,7 +50,14 @@ export async function compressImageToWebP(
       canvas.toBlob(
         (blob) => {
           if (blob) resolve(blob);
-          else reject(new Error(`Gagal mengonversi gambar ke ${outputExt.toUpperCase()}.`));
+          else
+            reject(
+              new Error(
+                en
+                  ? `Failed to convert image to ${outputExt.toUpperCase()}.`
+                  : `Gagal mengonversi gambar ke ${outputExt.toUpperCase()}.`
+              )
+            );
         },
         outputMime,
         q
@@ -55,7 +73,14 @@ export async function compressImageToWebP(
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error(`Gagal membaca data gambar ${outputExt.toUpperCase()}.`));
+    reader.onerror = () =>
+      reject(
+        new Error(
+          en
+            ? `Failed to read ${outputExt.toUpperCase()} image data.`
+            : `Gagal membaca data gambar ${outputExt.toUpperCase()}.`
+        )
+      );
     reader.readAsDataURL(blob);
   });
 

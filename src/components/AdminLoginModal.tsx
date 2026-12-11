@@ -149,7 +149,7 @@ export function AdminLoginModal({
     setLoading(true);
     try {
       if (isD1Mode) {
-        await verifyD1Secret(config.d1.workerUrl, secretInput.trim());
+        await verifyD1Secret(config.d1.workerUrl, secretInput.trim(), en);
         resetLocalFailures();
         onAuthenticated(
           {
@@ -163,7 +163,7 @@ export function AdminLoginModal({
       }
 
       if (authTab === 'github-pat' || !allowPassphraseTab) {
-        const user = await verifyGitHubToken(secretInput.trim());
+        const user = await verifyGitHubToken(secretInput.trim(), en);
         resetLocalFailures();
         onAuthenticated(
           {

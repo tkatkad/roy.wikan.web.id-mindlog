@@ -34,9 +34,12 @@ export function normalizePublisherId(raw: string): ParsedPublisherId | null {
   };
 }
 
-export function generateAdsTxt(publisherId: string): string {
+export function generateAdsTxt(publisherId: string, en = false): string {
   const parsed = normalizePublisherId(publisherId);
   if (!parsed) {
+    if (en) {
+      return `# No valid AdSense Publisher ID configured yet.\n# Enter your Publisher ID (e.g. ca-pub-1234567890123456) in Editor Room -> AdSense & Legal.\n# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0\n`;
+    }
     return `# Belum ada Publisher ID AdSense yang valid.\n# Isi Publisher ID (misal ca-pub-1234567890123456) di Editor Room -> AdSense & Legal.\n# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0\n`;
   }
   return `google.com, ${parsed.pubOnly}, DIRECT, f08c47fec0942fa0\n`;

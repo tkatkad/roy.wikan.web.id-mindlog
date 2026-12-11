@@ -280,7 +280,10 @@ export function AdminDashboard({
 
       setCheckingWorkerStatus(true);
       try {
-        const res = await checkWorkerSyncStatus(workerUrl);
+        const res = await checkWorkerSyncStatus(
+          workerUrl,
+          isEnglishLang(latestConfigRef.current.site.language)
+        );
         setWorkerRemoteVersion(res.remoteVersion);
         setWorkerCheckError(res.errorDetail || null);
 
@@ -1067,7 +1070,8 @@ export function AdminDashboard({
       { immediateRemote: true }
     );
 
-    const paletteName = THEME_PALETTES.find((p) => p.id === paletteId)?.name ?? paletteId;
+    const paletteDef = THEME_PALETTES.find((p) => p.id === paletteId);
+    const paletteName = (en ? paletteDef?.nameEn : paletteDef?.name) ?? paletteId;
     const bgLabel = resolvedBgMode === 'light'
       ? en
         ? 'Light Background'
@@ -2321,8 +2325,8 @@ export function AdminDashboard({
                                 key={palette.id}
                                 type="button"
                                 onClick={() => handleSelectPalette(palette.id)}
-                                aria-label={palette.name}
-                                title={palette.name}
+                                aria-label={en ? palette.nameEn : palette.name}
+                                title={en ? palette.nameEn : palette.name}
                                 aria-pressed={isSelected}
                                 className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full border transition-all ${
                                   isSelected
@@ -2382,7 +2386,7 @@ export function AdminDashboard({
                                   : 'text-slate-600 dark:text-slate-300'
                               }`}
                             >
-                              Bahasa Indonesia
+                              {en ? 'Indonesian' : 'Bahasa Indonesia'}
                             </button>
                             <button
                               type="button"
@@ -3070,7 +3074,7 @@ export function AdminDashboard({
                                   >
                                     <button
                                       type="button"
-                                      title={palette.name}
+                                      title={en ? palette.nameEn : palette.name}
                                       onClick={() => handleSelectPalette(palette.id)}
                                       aria-pressed={isSelected}
                                       className="text-left w-full flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:justify-between gap-1.5 lg:gap-x-2"
@@ -3096,7 +3100,7 @@ export function AdminDashboard({
 
                                       <div className="flex items-start justify-between gap-1 w-full lg:w-auto">
                                         <p className="text-[11px] sm:text-xs lg:text-sm font-display font-bold text-slate-900 dark:text-white leading-tight lg:leading-snug line-clamp-2">
-                                          {palette.name}
+                                          {en ? palette.nameEn : palette.name}
                                         </p>
                                         {isSelected && (
                                           <Check className="lg:hidden w-3.5 h-3.5 ml-accent-text shrink-0 mt-0.5" />
@@ -3199,7 +3203,7 @@ export function AdminDashboard({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-sm font-display font-bold text-slate-900 dark:text-white">
-                                Bahasa Indonesia (Default)
+                                {en ? 'Indonesian (Default)' : 'Bahasa Indonesia (Default)'}
                               </span>
                               <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                                 id-ID · hreflang=&quot;id&quot;

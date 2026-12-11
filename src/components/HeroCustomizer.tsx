@@ -596,6 +596,7 @@ export function HeroCustomizer({
       const compressed = await compressImageToWebP(file, {
         maxWidth: 1600,
         maxBytes: 420 * 1024,
+        en,
       });
       const url = await storage.uploadImage(compressed);
       onUpdateHero({ heroBgImageUrl: url }, true);

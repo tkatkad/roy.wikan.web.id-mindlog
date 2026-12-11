@@ -1527,7 +1527,11 @@ export async function generateHeroSquareCover(
   canvas.height = TARGET_SIZE;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    throw new Error('Browser tidak mendukung Canvas 2D untuk membuat cover artikel.');
+    throw new Error(
+      en
+        ? 'Your browser does not support Canvas 2D to generate article covers.'
+        : 'Browser tidak mendukung Canvas 2D untuk membuat cover artikel.'
+    );
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -1826,7 +1830,14 @@ export async function generateHeroSquareCover(
       canvas.toBlob(
         (b) => {
           if (b) resolve(b);
-          else reject(new Error(`Gagal mengonversi cover Hero menjadi gambar ${outputExt.toUpperCase()}.`));
+          else
+            reject(
+              new Error(
+                en
+                  ? `Failed to convert Hero cover to ${outputExt.toUpperCase()} image.`
+                  : `Gagal mengonversi cover Hero menjadi gambar ${outputExt.toUpperCase()}.`
+              )
+            );
         },
         outputFormat,
         q
@@ -1843,7 +1854,14 @@ export async function generateHeroSquareCover(
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error(`Gagal membaca data cover ${outputExt.toUpperCase()}.`));
+    reader.onerror = () =>
+      reject(
+        new Error(
+          en
+            ? `Failed to read ${outputExt.toUpperCase()} cover data.`
+            : `Gagal membaca data cover ${outputExt.toUpperCase()}.`
+        )
+      );
     reader.readAsDataURL(blob);
   });
 

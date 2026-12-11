@@ -7,12 +7,14 @@ import {
   ImagePlus,
   Italic,
   Lock,
+  Redo2,
   RotateCcw,
   Save,
   SlidersHorizontal,
   Sparkles,
   Table,
   Trash2,
+  Undo2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -163,6 +165,16 @@ export function NoteEditor({
   const effectiveCoverResolution: HeroCoverResolution =
     editorExperienceMode === 'newbie' ? 720 : heroCoverResolution;
   const [contentMd, setContentMd] = useState(initialNote?.contentMd || '');
+  const [historyState, setHistoryState] = useState<{
+    entries: Array<{ value: string; selStart: number; selEnd: number }>;
+    index: number;
+  }>(() => {
+    const initial = initialNote?.contentMd || '';
+    return {
+      entries: [{ value: initial, selStart: initial.length, selEnd: initial.length }],
+      index: 0,
+    };
+  });
 
   const [editorTab, setEditorTab] = useState<'write' | 'preview'>('write');
   const [saving, setSaving] = useState(false);
@@ -207,6 +219,10 @@ export function NoteEditor({
   const initialSavedCoverRef = useRef<string>(initialNote?.coverImage?.trim() || '');
   const sessionUploadedCoversRef = useRef<Set<string>>(new Set());
   const pendingRetireCoversRef = useRef<Set<string>>(new Set());
+  const typingBurstRef = useRef<{ time: number; mode: 'insert' | 'delete' }>({
+    time: 0,
+    mode: 'insert',
+  });
 
   useEffect(() => {
     onStateChange?.({ saving, status });
@@ -234,7 +250,7 @@ export function NoteEditor({
         setSlug(slugifyTitle(title));
       }
       if (tags.length === 0 && (title.trim() || contentMd.trim())) {
-        setTags(suggestSmartTagsFromContent(title, contentMd, 3, existingTags));
+        setTags(suggestSmartTagsFromContent(title, contentMd, 3, existingTags, en));
       }
     }
   };
@@ -256,21 +272,105 @@ export function NoteEditor({
     setTagInput('');
   };
 
+  const canUndo = historyState.index > 0;
+  const canRedo = historyState.index < historyState.entries.length - 1;
+
+  const commitContentChange = (
+    nextValue: string,
+    selStart = nextValue.length,
+    selEnd = selStart,
+    options?: { discrete?: boolean; insertedNewline?: boolean }
+  ) => {
+    setContentMd(nextValue);
+
+    const now = Date.now();
+    const isDiscrete = options?.discrete ?? false;
+
+    setHistoryState((prev) => {
+      const currentEntry = prev.entries[prev.index];
+      if (currentEntry && currentEntry.value === nextValue) {
+        return prev;
+      }
+
+      const prevLen = currentEntry ? currentEntry.value.length : 0;
+      const mode: 'insert' | 'delete' = nextValue.length >= prevLen ? 'insert' : 'delete';
+      const deltaLen = Math.abs(nextValue.length - prevLen);
+
+      const canCoalesce =
+        !isDiscrete &&
+        !options?.insertedNewline &&
+        prev.index > 0 &&
+        prev.index === prev.entries.length - 1 &&
+        deltaLen <= 2 &&
+        mode === typingBurstRef.current.mode &&
+        now - typingBurstRef.current.time < 650;
+
+      if (canCoalesce) {
+        typingBurstRef.current = { time: now, mode };
+        const updatedEntries = [...prev.entries];
+        updatedEntries[prev.index] = { value: nextValue, selStart, selEnd };
+        return { entries: updatedEntries, index: prev.index };
+      }
+
+      typingBurstRef.current = isDiscrete ? { time: 0, mode: 'insert' } : { time: now, mode };
+      const sliced = prev.entries.slice(0, prev.index + 1);
+      sliced.push({ value: nextValue, selStart, selEnd });
+      const MAX_HISTORY = 100;
+      const entries = sliced.length > MAX_HISTORY ? sliced.slice(sliced.length - MAX_HISTORY) : sliced;
+      return {
+        entries,
+        index: entries.length - 1,
+      };
+    });
+  };
+
+  const restoreTextareaSelection = (selStart: number, selEnd: number) => {
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const clampedStart = Math.max(0, Math.min(selStart, el.value.length));
+      const clampedEnd = Math.max(0, Math.min(selEnd, el.value.length));
+      el.setSelectionRange(clampedStart, clampedEnd);
+    });
+  };
+
+  const handleEditorUndo = () => {
+    if (historyState.index <= 0) return;
+    const nextIndex = historyState.index - 1;
+    const target = historyState.entries[nextIndex];
+    if (!target) return;
+    typingBurstRef.current = { time: 0, mode: 'insert' };
+    setHistoryState((prev) => ({ ...prev, index: nextIndex }));
+    setContentMd(target.value);
+    setUndoSnapshot(null);
+    restoreTextareaSelection(target.selStart, target.selEnd);
+  };
+
+  const handleEditorRedo = () => {
+    if (historyState.index >= historyState.entries.length - 1) return;
+    const nextIndex = historyState.index + 1;
+    const target = historyState.entries[nextIndex];
+    if (!target) return;
+    typingBurstRef.current = { time: 0, mode: 'insert' };
+    setHistoryState((prev) => ({ ...prev, index: nextIndex }));
+    setContentMd(target.value);
+    restoreTextareaSelection(target.selStart, target.selEnd);
+  };
+
   const insertAtCursor = (snippet: string, replaceRange?: { start: number; end: number }) => {
     const el = textareaRef.current;
     if (!el) {
-      setContentMd((prev) => (prev ? `${prev}\n${snippet}` : snippet));
+      const next = contentMd ? `${contentMd}\n${snippet}` : snippet;
+      commitContentChange(next, next.length, next.length, { discrete: true });
       return;
     }
     const start = replaceRange ? replaceRange.start : el.selectionStart;
     const end = replaceRange ? replaceRange.end : el.selectionEnd;
     const next = contentMd.slice(0, start) + snippet + contentMd.slice(end);
-    setContentMd(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      const pos = start + snippet.length;
-      el.setSelectionRange(pos, pos);
-    });
+    const pos = start + snippet.length;
+    commitContentChange(next, pos, pos, { discrete: true });
+    restoreTextareaSelection(pos, pos);
   };
 
   const wrapSelection = (before: string, after: string, fallbackText: string) => {
@@ -325,9 +425,9 @@ export function NoteEditor({
 
     setEncrypting(true);
     try {
-      const encrypted = await encryptSecretText(lockPlainText, lockPassword);
+      const encrypted = await encryptSecretText(lockPlainText, lockPassword, en);
       const id = `sec-${Date.now().toString(36)}`;
-      const markup = `\n${buildLockedBlockMarkup(id, lockHintLabel, encrypted)}\n`;
+      const markup = `\n${buildLockedBlockMarkup(id, lockHintLabel, encrypted, en)}\n`;
       insertAtCursor(markup, lockSelectionRange || undefined);
       setLockModalOpen(false);
       setLockPlainText('');
@@ -353,8 +453,9 @@ export function NoteEditor({
       cleanAndFormatText(formatRawText, formatMode, {
         stripWaHeaders,
         unwrapLines,
+        en,
       }),
-    [formatRawText, formatMode, stripWaHeaders, unwrapLines]
+    [formatRawText, formatMode, stripWaHeaders, unwrapLines, en]
   );
 
   const handleOpenFormatModal = (prefillClip?: string) => {
@@ -433,9 +534,11 @@ export function NoteEditor({
     if (formatScope === 'selection' && formatSelectionRange) {
       insertAtCursor(formatted, formatSelectionRange);
     } else if (formatScope === 'all') {
-      setContentMd(formatted);
+      commitContentChange(formatted, 0, 0, { discrete: true });
     } else if (pasteHint && contentMd.includes(pasteHint.rawClip)) {
-      setContentMd(contentMd.replace(pasteHint.rawClip, formatted));
+      const idx = contentMd.indexOf(pasteHint.rawClip);
+      const next = contentMd.replace(pasteHint.rawClip, formatted);
+      commitContentChange(next, idx + formatted.length, idx + formatted.length, { discrete: true });
       setPasteHint(null);
     } else {
       insertAtCursor(formatted);
@@ -457,7 +560,7 @@ export function NoteEditor({
 
   const handleUndoFormat = () => {
     if (undoSnapshot === null) return;
-    setContentMd(undoSnapshot);
+    commitContentChange(undoSnapshot, undoSnapshot.length, undoSnapshot.length, { discrete: true });
     setUndoSnapshot(null);
     setFeedback({
       type: 'info',
@@ -479,7 +582,7 @@ export function NoteEditor({
     setFeedback(null);
     try {
       for (const file of fileArr) {
-        const compressed = await compressImageToWebP(file);
+        const compressed = await compressImageToWebP(file, { en });
         const uploadedUrl = await storage.uploadImage(compressed);
         uploadedDimensionsRef.current.set(uploadedUrl, {
           width: compressed.width,
@@ -552,14 +655,18 @@ export function NoteEditor({
     const result = cleanAndFormatText(
       pasteHint.rawClip,
       pasteHint.source === 'whatsapp' ? 'whatsapp' : pasteHint.source === 'ai' ? 'ai' : 'cleanup',
-      { stripWaHeaders: true }
+      { stripWaHeaders: true, en }
     );
 
     setUndoSnapshot(contentMd);
 
     // Ganti teks mentah terakhir jika masih ada persis di dalam editor
     if (contentMd.includes(pasteHint.rawClip)) {
-      setContentMd(contentMd.replace(pasteHint.rawClip, result.output));
+      const idx = contentMd.indexOf(pasteHint.rawClip);
+      const next = contentMd.replace(pasteHint.rawClip, result.output);
+      commitContentChange(next, idx + result.output.length, idx + result.output.length, {
+        discrete: true,
+      });
     } else {
       insertAtCursor(result.output);
     }
@@ -702,7 +809,7 @@ export function NoteEditor({
 
     const activeTags =
       editorExperienceMode === 'newbie' && tags.length === 0
-        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags)
+        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags, en)
         : tags;
     const activeSummary = summary.trim() || extractPublicExcerpt(contentMd, 115);
 
@@ -828,7 +935,7 @@ export function NoteEditor({
             .filter(Boolean)
         : [];
       const finalTags = isNewbie
-        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags)
+        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags, en)
         : Array.from(new Set([...tags, ...pendingTags]));
 
       const finalSummary = isNewbie
@@ -1283,7 +1390,7 @@ export function NoteEditor({
             {coverImage.trim() ? (
               <img
                 src={coverImage.trim()}
-                alt={title || 'Cover preview'}
+                alt={title || (en ? 'Cover preview' : 'Pratinjau sampul')}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -1430,6 +1537,30 @@ export function NoteEditor({
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={handleEditorUndo}
+              disabled={!canUndo}
+              aria-label={en ? 'Undo last edit (Ctrl+Z)' : 'Urungkan perubahan terakhir (Ctrl+Z)'}
+              title={en ? 'Undo (Ctrl+Z)' : 'Undo / Urungkan (Ctrl+Z)'}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>Undo</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleEditorRedo}
+              disabled={!canRedo}
+              aria-label={en ? 'Redo last undone edit (Ctrl+Y)' : 'Ulangi perubahan (Ctrl+Y)'}
+              title={en ? 'Redo (Ctrl+Y)' : 'Redo / Ulangi (Ctrl+Y)'}
+              className="p-2 rounded-md text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+
+            <span className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1" aria-hidden="true" />
+
             <button
               type="button"
               onClick={() => wrapSelection('## ', '', en ? 'Subtitle' : 'Subjudul')}
@@ -1619,7 +1750,37 @@ export function NoteEditor({
             <textarea
               ref={textareaRef}
               value={contentMd}
-              onChange={(e) => setContentMd(e.target.value)}
+              onChange={(e) => {
+                const target = e.target;
+                const nativeEvt = e.nativeEvent as InputEvent | undefined;
+                const inputType = nativeEvt?.inputType || '';
+                const insertedNewline =
+                  inputType === 'insertLineBreak' ||
+                  inputType === 'insertParagraph' ||
+                  (nativeEvt?.data ? nativeEvt.data.includes('\n') : false);
+                const discrete =
+                  inputType === 'insertFromPaste' ||
+                  inputType === 'insertFromDrop' ||
+                  inputType === 'deleteByCut';
+                commitContentChange(
+                  target.value,
+                  target.selectionStart ?? target.value.length,
+                  target.selectionEnd ?? target.value.length,
+                  { discrete, insertedNewline }
+                );
+              }}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+                  const key = e.key.toLowerCase();
+                  if (key === 'z' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleEditorUndo();
+                  } else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+                    e.preventDefault();
+                    handleEditorRedo();
+                  }
+                }
+              }}
               onPaste={handleTextareaPaste}
               rows={18}
               placeholder={
