@@ -669,6 +669,91 @@ function buildPageJsonLd(meta, baseUrl, publishedNotes) {
     };
   }
 
+  if (meta.kind === 'tags') {
+    const tagCounts = new Map();
+    for (const n of publishedNotes || []) {
+      const seen = new Set();
+      for (const raw of Array.isArray(n.tags) ? n.tags : []) {
+        const clean = String(raw || '').trim();
+        if (!clean || seen.has(clean)) continue;
+        seen.add(clean);
+        tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
+      }
+    }
+    const tagEntries = Array.from(tagCounts.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+
+    const collectionEntity = {
+      '@type': 'CollectionPage',
+      '@id': `${meta.canonicalUrl}#webpage`,
+      name: meta.title,
+      description: meta.description,
+      url: meta.canonicalUrl,
+      inLanguage: inLang,
+      ...(tagEntries.length > 0
+        ? {
+            keywords: tagEntries
+              .slice(0, 12)
+              .map((item) => item.tag)
+              .join(', '),
+            mainEntity: {
+              '@type': 'ItemList',
+              '@id': `${meta.canonicalUrl}#topics`,
+              name: en ? 'Topic & Tag Directory' : 'Direktori Topik & Tag',
+              numberOfItems: tagEntries.length,
+              itemListElement: tagEntries.slice(0, 50).map((item, idx) => ({
+                '@type': 'ListItem',
+                position: idx + 1,
+                name: `#${item.tag} (${item.count})`,
+                url: `${homeUrl}?tag=${encodeURIComponent(item.tag)}`,
+              })),
+            },
+          }
+        : {}),
+    };
+
+    const graphNodes = [collectionEntity];
+    if (Array.isArray(publishedNotes) && publishedNotes.length > 0) {
+      graphNodes.push({
+        '@type': 'ItemList',
+        '@id': `${meta.canonicalUrl}#notes`,
+        name: en ? 'Indexed Notes' : 'Catatan Terindeks',
+        numberOfItems: publishedNotes.length,
+        itemListElement: publishedNotes.slice(0, 25).map((n, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: stripOuterQuotes(n.title),
+          url: baseUrl
+            ? `${baseUrl}/note/${encodeURIComponent(n.slug)}`
+            : `/note/${encodeURIComponent(n.slug)}`,
+        })),
+      });
+    }
+    graphNodes.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: en ? 'Home' : 'Beranda',
+          item: homeUrl,
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: en ? 'Tag Archive' : 'Arsip Tag',
+          item: meta.canonicalUrl,
+        },
+      ],
+    });
+
+    return {
+      '@context': 'https://schema.org',
+      '@graph': graphNodes,
+    };
+  }
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -1062,14 +1147,47 @@ Sitemap: ${baseUrl}/sitemap.xml
     'utf8'
   );
 
+  const tagCountsForBuild = new Map();
+  for (const n of localNotes) {
+    const seen = new Set();
+    for (const raw of Array.isArray(n.tags) ? n.tags : []) {
+      const clean = String(raw || '').trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      tagCountsForBuild.set(clean, (tagCountsForBuild.get(clean) || 0) + 1);
+    }
+  }
+  const sortedBuildTags = Array.from(tagCountsForBuild.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([t]) => t);
+  const topTagSampleForBuild = sortedBuildTags
+    .slice(0, 4)
+    .map((t) => `#${t}`)
+    .join(', ');
+
   let prerenderCount = 1;
   // Pre-render halaman statis publik (tags, about, contact, dll.) agar berstatus HTTP 200 OK
   const viewConfigs = {
     tags: {
-      title: en ? 'Tag Archive' : 'Arsip Tag',
-      description: en
-        ? `Browse all ${siteName} technical notes organized by topic and tags.`
-        : `Jelajahi seluruh catatan di ${siteName} berdasarkan topik dan tag.`,
+      title:
+        sortedBuildTags.length > 0
+          ? en
+            ? `Tag Archive (${sortedBuildTags.length} Topics)`
+            : `Arsip Tag (${sortedBuildTags.length} Topik)`
+          : en
+          ? 'Tag Archive'
+          : 'Arsip Tag',
+      description:
+        sortedBuildTags.length > 0
+          ? clampSentence(
+              en
+                ? `Browse ${localNotes.length} curated notes across ${sortedBuildTags.length} topics on ${siteName}, including ${topTagSampleForBuild}. Structured tag index for fast topic discovery.`
+                : `Jelajahi ${localNotes.length} catatan dalam ${sortedBuildTags.length} topik di ${siteName}, termasuk ${topTagSampleForBuild}. Direktori tag terstruktur untuk navigasi cepat.`,
+              158
+            )
+          : en
+          ? `Browse all ${siteName} technical notes and developer guides organized cleanly by topic and tags for structured discovery.`
+          : `Jelajahi seluruh catatan teknis dan panduan developer di ${siteName} yang dikelompokkan rapi berdasarkan topik dan tag.`,
     },
     about: {
       title: en ? 'About Us' : 'Tentang Kami',
@@ -1120,7 +1238,7 @@ Sitemap: ${baseUrl}/sitemap.xml
     fs.mkdirSync(viewDir, { recursive: true });
     const pageMeta = {
       ...homeMeta,
-      kind: 'page',
+      kind: view === 'tags' ? 'tags' : 'page',
       title: `${info.title} — ${siteName}`,
       ogTitle: `${info.title} — ${siteName}`,
       description: info.description,

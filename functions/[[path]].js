@@ -602,7 +602,7 @@ async function resolveFallbackMeta(url, devlogCfg, workerUrl) {
     `${siteName} — Structured Notes & Editorial Journal`;
 
   return {
-    kind: cleanPath === '/' ? 'home' : 'page',
+    kind: cleanPath === '/tags' ? 'tags' : cleanPath === '/' ? 'home' : 'page',
     title: customPage?.title || baseTitle,
     ogTitle: customPage?.title || site.frontpageOgTitle || siteName,
     description: customPage?.description || baseDesc,
@@ -715,6 +715,87 @@ function buildEdgeJsonLd(meta) {
     return {
       '@context': 'https://schema.org',
       '@graph': graphNodes,
+    };
+  }
+
+  if (meta.kind === 'tags' || meta.kind === 'tag-filter') {
+    const en = meta.shortLang === 'en';
+    const tagItems = Array.isArray(meta.tagItems) ? meta.tagItems : [];
+    const collectionNode = {
+      '@type': 'CollectionPage',
+      '@id': `${canonicalUrl}#collection`,
+      name: meta.title || siteName,
+      description: meta.description || meta.ogDescription || siteName,
+      url: canonicalUrl,
+      inLanguage: inLang,
+      ...(meta.kind === 'tags' && tagItems.length > 0
+        ? {
+            keywords: tagItems
+              .slice(0, 12)
+              .map((t) => t.name)
+              .join(', '),
+            mainEntity: {
+              '@type': 'ItemList',
+              '@id': `${canonicalUrl}#topics`,
+              name: en ? 'Topic & Tag Directory' : 'Direktori Topik & Tag',
+              numberOfItems: tagItems.length,
+              itemListElement: tagItems.map((item, idx) => ({
+                '@type': 'ListItem',
+                position: idx + 1,
+                name: `#${item.name} (${item.count})`,
+                url: `${homeUrl}?tag=${encodeURIComponent(item.name)}`,
+              })),
+            },
+          }
+        : {}),
+    };
+
+    const breadcrumbItems =
+      meta.kind === 'tag-filter'
+        ? [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: en ? 'Home' : 'Beranda',
+              item: homeUrl,
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: en ? 'Tag Archive' : 'Arsip Tag',
+              item: origin ? `${origin}/tags` : '/tags',
+            },
+            {
+              '@type': 'ListItem',
+              position: 3,
+              name: meta.ogTitle || meta.title || siteName,
+              item: canonicalUrl,
+            },
+          ]
+        : [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: en ? 'Home' : 'Beranda',
+              item: homeUrl,
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: en ? 'Tag Archive' : 'Arsip Tag',
+              item: canonicalUrl,
+            },
+          ];
+
+    return {
+      '@context': 'https://schema.org',
+      '@graph': [
+        collectionNode,
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: breadcrumbItems,
+        },
+      ],
     };
   }
 

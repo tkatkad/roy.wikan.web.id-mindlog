@@ -529,15 +529,32 @@ export default function App() {
           hookText: undefined,
           narrow: true,
         };
-      default:
+      default: {
+        if (selectedTag.trim()) {
+          const cleanTag = selectedTag.trim();
+          const tagMatches = publishedNotes.filter((n) =>
+            (n.tags || []).some((t) => t.toLowerCase() === cleanTag.toLowerCase())
+          );
+          return {
+            title: `${en ? 'Topic' : 'Topik'} #${cleanTag} (${tagMatches.length}) — ${titlePrefix}`,
+            url: `${buildPagePublicUrl(base, 'home')}?tag=${encodeURIComponent(cleanTag)}`,
+            hookText: en
+              ? `Curated notes tagged #${cleanTag} on ${titlePrefix} (${tagMatches.length} ${
+                  tagMatches.length === 1 ? 'note' : 'notes'
+                }).`
+              : `Kumpulan catatan bertopik #${cleanTag} di ${titlePrefix} (${tagMatches.length} catatan).`,
+            narrow: false,
+          };
+        }
         return {
           title: frontpageCopy.ogTitle || config.site.frontpageOgTitle || titlePrefix,
           url: buildPagePublicUrl(base, 'home'),
           hookText: frontpageCopy.socialHook || config.site.frontpageSocialHook,
           narrow: false,
         };
+      }
     }
-  }, [activeRoute, config.adsense.aboutBio, config.adsense.contactNote, config.site, currentNote, en, publishedNotes]);
+  }, [activeRoute, config.adsense.aboutBio, config.adsense.contactNote, config.site, currentNote, en, publishedNotes, selectedTag]);
 
   // Auto-SEO, JSON-LD & Google AdSense Head Injection
   useEffect(() => {
@@ -547,6 +564,7 @@ export default function App() {
       note: currentNote,
       view: seoView,
       notes: publishedNotes,
+      selectedTag: activeRoute === 'home' ? selectedTag : undefined,
     });
     setJsonLd(ld);
 
@@ -554,7 +572,7 @@ export default function App() {
       activeRoute !== 'admin' && !(activeRoute === 'note' && currentNote?.status === 'draft');
     syncAdSenseHeadTags(config, isPublicIndexablePage);
     syncCustomSnippets(config, activeRoute === 'admin');
-  }, [config, activeRoute, currentNote, publishedNotes]);
+  }, [config, activeRoute, currentNote, publishedNotes, selectedTag]);
 
   // Rekam view saat membuka catatan
   useEffect(() => {

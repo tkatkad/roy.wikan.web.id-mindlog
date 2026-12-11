@@ -2059,12 +2059,41 @@ export default {
         );
       }
 
+      const tagCountMap = new Map();
+      for (const n of publishedNotes) {
+        const seen = new Set();
+        for (const raw of Array.isArray(n.tags) ? n.tags : []) {
+          const clean = String(raw || '').trim();
+          if (!clean || seen.has(clean)) continue;
+          seen.add(clean);
+          tagCountMap.set(clean, (tagCountMap.get(clean) || 0) + 1);
+        }
+      }
+      const tagItems = Array.from(tagCountMap.entries())
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+      const topTagSample = tagItems
+        .slice(0, 4)
+        .map((t) => `#${t.name}`)
+        .join(', ');
+
       const staticPages = {
         '/tags': {
-          title: `${isEn ? 'Tag Archive' : 'Arsip Tag'} — ${siteName}`,
-          description: isEn
-            ? `Browse all ${siteName} technical notes organized by topic and tags.`
-            : `Jelajahi seluruh catatan di ${siteName} berdasarkan topik dan tag.`,
+          title:
+            tagItems.length > 0
+              ? `${isEn ? `Tag Archive (${tagItems.length} Topics)` : `Arsip Tag (${tagItems.length} Topik)`} — ${siteName}`
+              : `${isEn ? 'Tag Archive' : 'Arsip Tag'} — ${siteName}`,
+          description:
+            tagItems.length > 0
+              ? clampSentenceWorker(
+                  isEn
+                    ? `Browse ${publishedNotes.length} curated notes across ${tagItems.length} topics on ${siteName}, including ${topTagSample}. Structured tag index for fast topic discovery.`
+                    : `Jelajahi ${publishedNotes.length} catatan dalam ${tagItems.length} topik di ${siteName}, termasuk ${topTagSample}. Direktori tag terstruktur untuk navigasi cepat.`,
+                  158
+                )
+              : isEn
+              ? `Browse all ${siteName} technical notes and developer guides organized cleanly by topic and tags for structured discovery.`
+              : `Jelajahi seluruh catatan teknis dan panduan developer di ${siteName} yang dikelompokkan rapi berdasarkan topik dan tag.`,
         },
         '/about': {
           title: `${isEn ? 'About Us' : 'Tentang Kami'} — ${siteName}`,
@@ -2121,7 +2150,7 @@ export default {
       return jsonResponse(
         {
           found: true,
-          kind: cleanPath === '/' ? 'home' : 'page',
+          kind: cleanPath === '/tags' ? 'tags' : cleanPath === '/' ? 'home' : 'page',
           title: customPage?.title || resolvedHomeTitle,
           ogTitle: customPage?.title || resolvedHomeOgTitle,
           description: customPage?.description || resolvedHomeDesc,
@@ -2139,6 +2168,9 @@ export default {
           updatedTime: latestUpdatedIso,
           locale,
           shortLang,
+          ...(cleanPath === '/tags' && tagItems.length > 0
+            ? { tagItems: tagItems.slice(0, 40) }
+            : {}),
           ...(shouldIncludePreloadNotes
             ? { initialNotes: publishedNotes.slice(0, 40).map(mapNoteToFrontpagePreloadCard) }
             : {}),
