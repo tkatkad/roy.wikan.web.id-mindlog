@@ -180,7 +180,10 @@ export type ThemePaletteId =
   | 'live-after-death'
   | 'the-trooper'
   | 'final-frontier'
-  | 'dance-of-death';
+  | 'dance-of-death'
+  | 'appetite-for-destruction'
+  | 'use-your-illusion-i'
+  | 'use-your-illusion-ii';
 
 export interface CustomSnippetsConfig {
   enabled: boolean;

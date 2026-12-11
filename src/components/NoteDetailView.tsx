@@ -70,6 +70,7 @@ export function NoteDetailView({
     index: number;
   } | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
+  const articleBottomRef = useRef<HTMLDivElement | null>(null);
   const en = isEnglishLang(config.site.language);
   const resolvedDark =
     typeof isDark === 'boolean'
@@ -323,6 +324,20 @@ export function NoteDetailView({
     }
   };
 
+  const handleScrollToArticleTop = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  const handleScrollToArticleBottom = useCallback(() => {
+    if (articleBottomRef.current) {
+      articleBottomRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (typeof window !== 'undefined') {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+    }
+  }, []);
+
   const rawTocLayout = config.site.articleTocLayout || 'sidebar-right';
   const hasToc = tocItems.length > 0;
   const isSidebarTocLayout =
@@ -486,11 +501,11 @@ export function NoteDetailView({
         {isSidebarTocLayout ? (
           <div className="lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-10 lg:items-start">
             <aside
-              className={
+              className={`lg:sticky lg:top-24 lg:self-start z-20 ${
                 rawTocLayout === 'sidebar-left'
                   ? 'lg:col-span-4 lg:order-1'
                   : 'lg:col-span-4 lg:order-2'
-              }
+              }`}
             >
               <ArticleTocCard
                 items={tocItems}
@@ -501,6 +516,8 @@ export function NoteDetailView({
                 isDark={resolvedDark}
                 language={config.site.language}
                 layoutVariant="sidebar"
+                onScrollTop={handleScrollToArticleTop}
+                onScrollBottom={handleScrollToArticleBottom}
               />
             </aside>
 
@@ -664,6 +681,8 @@ export function NoteDetailView({
           </>
         )}
       </article>
+
+      <div ref={articleBottomRef} className="scroll-mt-24" aria-hidden="true" />
 
       <ShareBar
         title={`${note.title} — ${config.site.title}`}

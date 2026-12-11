@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   generateHarmonizedHeroPalette,
   resolveHeroFontFamily,
@@ -24,6 +24,8 @@ interface ArticleTocCardProps {
   isDark: boolean;
   language: SiteLanguage;
   layoutVariant?: ArticleTocRenderVariant;
+  onScrollTop?: () => void;
+  onScrollBottom?: () => void;
 }
 
 interface MiniHeroTocSkin {
@@ -814,9 +816,12 @@ export function ArticleTocCard({
   isDark,
   language,
   layoutVariant = 'horizontal',
+  onScrollTop,
+  onScrollBottom,
 }: ArticleTocCardProps) {
   const [collapsed, setCollapsed] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
+  const listRef = useRef<HTMLOListElement | null>(null);
   const en = isEnglishLang(language);
 
   const skin = useMemo(
@@ -832,66 +837,91 @@ export function ArticleTocCard({
   );
 
   useEffect(() => {
-    if (
-      typeof window === 'undefined' ||
-      typeof IntersectionObserver === 'undefined' ||
-      !items ||
-      items.length === 0
-    ) {
+    if (typeof window === 'undefined' || !items || items.length === 0) {
       return;
     }
 
-    const elements = items
-      .map((item) => document.getElementById(item.id))
-      .filter((el): el is HTMLElement => el !== null);
+    const resolveActiveHeading = () => {
+      const elements = items
+        .map((item) => ({
+          id: item.id,
+          el: document.getElementById(item.id),
+        }))
+        .filter((entry): entry is { id: string; el: HTMLElement } => entry.el !== null);
 
-    if (elements.length === 0) return;
+      if (elements.length === 0) return;
 
-    const visibleMap = new Map<string, number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            visibleMap.set(entry.target.id, entry.boundingClientRect.top);
-          } else {
-            visibleMap.delete(entry.target.id);
-          }
-        }
-        if (visibleMap.size > 0) {
-          let topMostId: string | null = null;
-          let minTop = Number.POSITIVE_INFINITY;
-          for (const [id, top] of visibleMap.entries()) {
-            const score = Math.abs(top - 96);
-            if (score < minTop) {
-              minTop = score;
-              topMostId = id;
-            }
-          }
-          if (topMostId) {
-            setActiveId(topMostId);
-          }
-        }
-      },
-      {
-        rootMargin: '-72px 0px -65% 0px',
-        threshold: [0, 0.25, 0.75, 1],
+      const nearBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 48;
+      if (nearBottom) {
+        setActiveId(elements[elements.length - 1].id);
+        return;
       }
-    );
 
-    for (const el of elements) {
-      observer.observe(el);
-    }
+      const thresholdPx = 140;
+      let currentId = elements[0].id;
+      for (const entry of elements) {
+        const top = entry.el.getBoundingClientRect().top;
+        if (top <= thresholdPx) {
+          currentId = entry.id;
+        } else {
+          break;
+        }
+      }
+      setActiveId(currentId);
+    };
+
+    let rafId = 0;
+    const scheduleUpdate = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        resolveActiveHeading();
+      });
+    };
+
+    resolveActiveHeading();
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
 
     return () => {
-      observer.disconnect();
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
     };
   }, [items]);
+
+  const isSidebar = layoutVariant === 'sidebar';
+
+  useEffect(() => {
+    if (!isSidebar || collapsed || !activeId) return;
+    const listEl = listRef.current;
+    if (!listEl || listEl.scrollHeight <= listEl.clientHeight + 4) return;
+    const activeLink = listEl.querySelector<HTMLElement>(
+      `[data-toc-id="${CSS.escape(activeId)}"]`
+    );
+    if (!activeLink) return;
+
+    const itemTop = activeLink.offsetTop;
+    const itemBottom = itemTop + activeLink.offsetHeight;
+    const viewTop = listEl.scrollTop;
+    const viewBottom = viewTop + listEl.clientHeight;
+    const padding = 24;
+
+    if (itemTop < viewTop + padding) {
+      listEl.scrollTo({ top: Math.max(0, itemTop - padding), behavior: 'smooth' });
+    } else if (itemBottom > viewBottom - padding) {
+      listEl.scrollTo({
+        top: Math.max(0, itemBottom - listEl.clientHeight + padding),
+        behavior: 'smooth',
+      });
+    }
+  }, [activeId, collapsed, isSidebar]);
 
   if (!items || items.length === 0) {
     return null;
   }
 
-  const isSidebar = layoutVariant === 'sidebar';
   const titleLabel = en ? 'Page Contents' : 'Isi Artikel';
   const countBadge = `${padTwo(items.length - 1)} ${en ? 'ITEMS' : 'BAGIAN'}`;
 
@@ -913,6 +943,26 @@ export function ArticleTocCard({
     }
   };
 
+  const handleQuickTop = () => {
+    if (onScrollTop) {
+      onScrollTop();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleQuickBottom = () => {
+    if (onScrollBottom) {
+      onScrollBottom();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+    }
+  };
+
   return (
     <nav
       aria-labelledby="mindlog-toc-heading"
@@ -920,7 +970,7 @@ export function ArticleTocCard({
       data-mindlog-toc-layout={layoutVariant}
       className={`overflow-hidden transition-colors flex flex-col ${
         isSidebar
-          ? 'mb-6 lg:mb-0 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)]'
+          ? 'mb-6 lg:mb-0 lg:max-h-[calc(100vh-7.5rem)]'
           : 'my-6'
       } ${skin.cardClass}`}
       style={{
@@ -978,11 +1028,12 @@ export function ArticleTocCard({
 
       <ol
         id="mindlog-toc-list"
+        ref={listRef}
         className={
           collapsed
             ? 'hidden'
             : isSidebar
-            ? 'px-3.5 py-2.5 m-0 list-none lg:overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-x-4 gap-y-0.5 lg:gap-x-0 lg:gap-y-0'
+            ? 'px-3.5 py-2.5 m-0 list-none lg:flex-1 lg:min-h-0 lg:overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-x-4 gap-y-0.5 lg:gap-x-0 lg:gap-y-0'
             : 'px-4 py-3 m-0 list-none grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-1'
         }
       >
@@ -1005,6 +1056,7 @@ export function ArticleTocCard({
           return (
             <li
               key={item.id}
+              data-toc-id={item.id}
               className={`border-b ${
                 isSidebar ? 'lg:last:border-b-0' : ''
               }`}
@@ -1056,6 +1108,56 @@ export function ArticleTocCard({
           );
         })}
       </ol>
+
+      {isSidebar && (
+        <div
+          className="hidden lg:flex shrink-0 items-center justify-between gap-2 px-3 py-2 border-t text-[11px] font-semibold"
+          style={{
+            borderTopColor: skin.dividerColor,
+            backgroundColor: skin.cardBg,
+          }}
+        >
+          <button
+            type="button"
+            onClick={handleQuickTop}
+            title={en ? 'Scroll to top of article' : 'Ke bagian atas tulisan'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer"
+            style={{
+              color: skin.titleColor,
+              fontFamily: skin.headerFont,
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = skin.hoverBg;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <ArrowUp className="w-3.5 h-3.5" style={{ color: skin.numberColor }} />
+            <span>{en ? 'Top' : 'Ke Atas'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleQuickBottom}
+            title={en ? 'Scroll to bottom of article' : 'Ke bagian bawah tulisan'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer"
+            style={{
+              color: skin.titleColor,
+              fontFamily: skin.headerFont,
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = skin.hoverBg;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <span>{en ? 'Bottom' : 'Ke Bawah'}</span>
+            <ArrowDown className="w-3.5 h-3.5" style={{ color: skin.numberColor }} />
+          </button>
+        </div>
+      )}
     </nav>
   );
 }

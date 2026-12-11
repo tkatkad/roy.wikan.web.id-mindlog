@@ -613,6 +613,135 @@
   --ml-logo-accent-2: #c84b63;
 }
 
+:root[data-palette="appetite-for-destruction"] {
+  --ml-canvas: #ffffff;
+  --ml-surface: #ffffff;
+  --ml-accent: #c81930;
+  --ml-accent-hover: #a11225;
+  --ml-accent-soft: rgba(200, 25, 48, 0.09);
+  --ml-accent-text: #b81429;
+  --ml-cta-bg: #0d0d0e;
+  --ml-cta-hover: #55276e;
+  --ml-inv-bg: #0d0d0e;
+  --ml-inv-border: rgba(235, 166, 59, 0.3);
+  --ml-inv-text: #ded0b6;
+  --ml-inv-muted: #eba63b;
+  --ml-inv-hover: rgba(85, 39, 110, 0.42);
+  --ml-inv-accent: #eba63b;
+  --ml-inv-active-bg: rgba(200, 25, 48, 0.22);
+  --ml-inv-cta-bg: #c81930;
+  --ml-inv-cta-hover: #e56a41;
+  --ml-logo-accent-1: #c81930;
+  --ml-logo-accent-2: #55276e;
+}
+.dark[data-palette="appetite-for-destruction"] {
+  --ml-canvas: #0d0d0e;
+  --ml-surface: #17151a;
+  --ml-accent: #c81930;
+  --ml-accent-hover: #e56a41;
+  --ml-accent-soft: rgba(235, 166, 59, 0.16);
+  --ml-accent-text: #eba63b;
+  --ml-cta-bg: #c81930;
+  --ml-cta-hover: #e56a41;
+  --ml-inv-bg: #ffffff;
+  --ml-inv-border: rgba(85, 39, 110, 0.22);
+  --ml-inv-text: #0d0d0e;
+  --ml-inv-muted: #55276e;
+  --ml-inv-hover: rgba(200, 25, 48, 0.08);
+  --ml-inv-accent: #c81930;
+  --ml-inv-active-bg: rgba(200, 25, 48, 0.12);
+  --ml-inv-cta-bg: #0d0d0e;
+  --ml-inv-cta-hover: #55276e;
+  --ml-logo-accent-1: #eba63b;
+  --ml-logo-accent-2: #e56a41;
+}
+
+:root[data-palette="use-your-illusion-i"] {
+  --ml-canvas: #ffffff;
+  --ml-surface: #ffffff;
+  --ml-accent: #c3221d;
+  --ml-accent-hover: #8d1917;
+  --ml-accent-soft: rgba(216, 138, 20, 0.12);
+  --ml-accent-text: #8d1917;
+  --ml-cta-bg: #090807;
+  --ml-cta-hover: #8d1917;
+  --ml-inv-bg: #090807;
+  --ml-inv-border: rgba(229, 186, 11, 0.3);
+  --ml-inv-text: #f3efe4;
+  --ml-inv-muted: #e5ba0b;
+  --ml-inv-hover: rgba(195, 34, 29, 0.36);
+  --ml-inv-accent: #e5ba0b;
+  --ml-inv-active-bg: rgba(229, 186, 11, 0.2);
+  --ml-inv-cta-bg: #c3221d;
+  --ml-inv-cta-hover: #d88a14;
+  --ml-logo-accent-1: #c3221d;
+  --ml-logo-accent-2: #d88a14;
+}
+.dark[data-palette="use-your-illusion-i"] {
+  --ml-canvas: #090807;
+  --ml-surface: #141210;
+  --ml-accent: #c3221d;
+  --ml-accent-hover: #d88a14;
+  --ml-accent-soft: rgba(229, 186, 11, 0.16);
+  --ml-accent-text: #e5ba0b;
+  --ml-cta-bg: #c3221d;
+  --ml-cta-hover: #8d1917;
+  --ml-inv-bg: #ffffff;
+  --ml-inv-border: rgba(141, 25, 23, 0.22);
+  --ml-inv-text: #090807;
+  --ml-inv-muted: #8d1917;
+  --ml-inv-hover: rgba(195, 34, 29, 0.08);
+  --ml-inv-accent: #c3221d;
+  --ml-inv-active-bg: rgba(216, 138, 20, 0.14);
+  --ml-inv-cta-bg: #090807;
+  --ml-inv-cta-hover: #8d1917;
+  --ml-logo-accent-1: #e5ba0b;
+  --ml-logo-accent-2: #c3221d;
+}
+
+:root[data-palette="use-your-illusion-ii"] {
+  --ml-canvas: #ffffff;
+  --ml-surface: #ffffff;
+  --ml-accent: #0088ce;
+  --ml-accent-hover: #1f2b8c;
+  --ml-accent-soft: rgba(0, 136, 206, 0.1);
+  --ml-accent-text: #1f2b8c;
+  --ml-cta-bg: #060b11;
+  --ml-cta-hover: #1f2b8c;
+  --ml-inv-bg: #060b11;
+  --ml-inv-border: rgba(0, 136, 206, 0.3);
+  --ml-inv-text: #eff4f7;
+  --ml-inv-muted: #5d64b0;
+  --ml-inv-hover: rgba(31, 43, 140, 0.38);
+  --ml-inv-accent: #0088ce;
+  --ml-inv-active-bg: rgba(0, 136, 206, 0.22);
+  --ml-inv-cta-bg: #0088ce;
+  --ml-inv-cta-hover: #257ca6;
+  --ml-logo-accent-1: #0088ce;
+  --ml-logo-accent-2: #1f2b8c;
+}
+.dark[data-palette="use-your-illusion-ii"] {
+  --ml-canvas: #060b11;
+  --ml-surface: #0e1726;
+  --ml-accent: #0088ce;
+  --ml-accent-hover: #257ca6;
+  --ml-accent-soft: rgba(0, 136, 206, 0.18);
+  --ml-accent-text: #4db8f0;
+  --ml-cta-bg: #0088ce;
+  --ml-cta-hover: #1f2b8c;
+  --ml-inv-bg: #ffffff;
+  --ml-inv-border: rgba(31, 43, 140, 0.22);
+  --ml-inv-text: #060b11;
+  --ml-inv-muted: #1f2b8c;
+  --ml-inv-hover: rgba(0, 136, 206, 0.08);
+  --ml-inv-accent: #1f2b8c;
+  --ml-inv-active-bg: rgba(0, 136, 206, 0.12);
+  --ml-inv-cta-bg: #060b11;
+  --ml-inv-cta-hover: #1f2b8c;
+  --ml-logo-accent-1: #4db8f0;
+  --ml-logo-accent-2: #8c96a3;
+}
+
 /* Semantic accent & adaptive surface helpers */
 .ml-canvas {
   background-color: var(--ml-canvas);
@@ -1143,7 +1272,7 @@
   margin-top: 2rem;
   margin-bottom: 0.75rem;
   line-height: 1.3;
-  scroll-margin-top: 5.5rem;
+  scroll-margin-top: 6.25rem;
 }
 
 .dark .devlog-prose h1,
@@ -1158,7 +1287,7 @@
 .devlog-prose blockquote,
 .devlog-prose p[id],
 .devlog-prose li[id] {
-  scroll-margin-top: 5.5rem;
+  scroll-margin-top: 6.25rem;
 }
 
 .devlog-prose h1 { font-size: 1.75rem; }

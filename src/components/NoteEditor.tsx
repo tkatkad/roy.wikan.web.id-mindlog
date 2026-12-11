@@ -839,15 +839,32 @@ export function NoteEditor({
       let finalCoverImage = coverImage.trim();
 
       if (!finalCoverImage) {
-        finalCoverImage = (await resolveAutoFeaturedImage(contentMd)) || '';
+        if (inlineImages.length >= 2) {
+          finalCoverImage = (await resolveAutoFeaturedImage(contentMd)) || '';
+        } else if (isNewbie && inlineImages.length === 1) {
+          const singleUrl = inlineImages[0];
+          const known = uploadedDimensionsRef.current.get(singleUrl);
+          const probed = known
+            ? { url: singleUrl, width: known.width, height: known.height }
+            : await probeImageDimensions(singleUrl);
+          if (probed && isWorthyFeaturedDimension(probed.width, probed.height)) {
+            uploadedDimensionsRef.current.set(singleUrl, {
+              width: probed.width,
+              height: probed.height,
+            });
+            finalCoverImage = probed.url;
+          }
+        }
       }
 
-      if (
-        !finalCoverImage &&
-        status === 'published' &&
-        autoGenerateHeroCover &&
-        inlineImages.length === 0
-      ) {
+      const shouldAutoGenerateCover = isNewbie
+        ? !finalCoverImage && status === 'published'
+        : !finalCoverImage &&
+          status === 'published' &&
+          autoGenerateHeroCover &&
+          inlineImages.length === 0;
+
+      if (shouldAutoGenerateCover) {
         try {
           const generated = await generateAndUploadHeroCover(
             title,
@@ -862,6 +879,15 @@ export function NoteEditor({
         }
       }
 
+      // Di Mode Pemula, pilih mode tampilan cover otomatis demi SEO & tata letak terbaik:
+      // - Artikel dengan gambar inline -> 'card-og-only' agar kartu & OG memakai gambar layak tanpa duplikasi poster di atas H1.
+      // - Artikel tanpa gambar inline -> 'poster' agar poster bujur sangkar Gaya Hero tampil di atas H1 + kartu + OG.
+      const finalCoverDisplayMode: CoverDisplayMode = isNewbie
+        ? inlineImages.length > 0
+          ? 'card-og-only'
+          : 'poster'
+        : coverDisplayMode;
+
       const notePayload: Note = {
         id: initialNote?.id || finalSlug,
         slug: finalSlug,
@@ -873,7 +899,7 @@ export function NoteEditor({
         hasLockedBlocks: lockedCount > 0,
         lockedCount,
         coverImage: finalCoverImage || undefined,
-        coverDisplayMode: finalCoverImage ? coverDisplayMode : undefined,
+        coverDisplayMode: finalCoverImage ? finalCoverDisplayMode : undefined,
         author: initialNote?.author || defaultAuthor || 'Developer Owner',
         readingTimeMin: calculateReadingTime(contentMd),
         createdAt: initialNote?.createdAt || now,
@@ -1066,7 +1092,7 @@ export function NoteEditor({
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
-                {en ? 'Publish' : 'Terbitkan'}
+                {en ? 'Publish' : 'Terbit'}
               </button>
               <button
                 type="button"
@@ -1180,7 +1206,7 @@ export function NoteEditor({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  {en ? 'Publish Status' : 'Status Publikasi'}
+                  {en ? 'Post Status' : 'Status Tulisan'}
                 </label>
                 <div className="grid grid-cols-2 gap-1 p-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 min-h-[42px]">
                   <button
@@ -1192,7 +1218,7 @@ export function NoteEditor({
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
-                    Published
+                    {en ? 'Published' : 'Terbit'}
                   </button>
                   <button
                     type="button"
@@ -1246,7 +1272,8 @@ export function NoteEditor({
         </>
       )}
 
-      {/* Square Hero-Styled Featured Cover Panel (Mobile-First 1:1 Poster & Social OG) */}
+      {/* Square Hero-Styled Featured Cover Panel (Advanced Mode Only; Beginner Mode is fully automated) */}
+      {editorExperienceMode === 'advanced' && (
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="w-24 h-24 shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 flex items-center justify-center shadow-2xs">
@@ -1283,34 +1310,32 @@ export function NoteEditor({
               </div>
             </div>
 
-            {editorExperienceMode === 'advanced' && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  {en ? 'Cover Size:' : 'Ukuran Cover:'}
-                </span>
-                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
-                  {([540, 720, 1080] as const).map((sizeOption) => {
-                    const active = heroCoverResolution === sizeOption;
-                    return (
-                      <button
-                        key={sizeOption}
-                        type="button"
-                        onClick={() => handleSelectHeroCoverResolution(sizeOption)}
-                        aria-pressed={active}
-                        className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors tabular-nums ${
-                          active
-                            ? 'bg-slate-900 text-white dark:bg-blue-600'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {sizeOption}×{sizeOption}
-                        {sizeOption === 720 ? ' (Default)' : ''}
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                {en ? 'Cover Size:' : 'Ukuran Cover:'}
+              </span>
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
+                {([540, 720, 1080] as const).map((sizeOption) => {
+                  const active = heroCoverResolution === sizeOption;
+                  return (
+                    <button
+                      key={sizeOption}
+                      type="button"
+                      onClick={() => handleSelectHeroCoverResolution(sizeOption)}
+                      aria-pressed={active}
+                      className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors tabular-nums ${
+                        active
+                          ? 'bg-slate-900 text-white dark:bg-blue-600'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {sizeOption}×{sizeOption}
+                      {sizeOption === 720 ? ' (Default)' : ''}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -1396,6 +1421,7 @@ export function NoteEditor({
           </div>
         </div>
       </div>
+      )}
 
       {/* Editorial Toolbar */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">

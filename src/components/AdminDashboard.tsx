@@ -10,7 +10,6 @@ import {
   Download,
   Edit3,
   FileCheck2,
-  FileText,
   Globe,
   Languages,
   LayoutList,
@@ -78,6 +77,7 @@ import type {
   VaultStats,
 } from '../types/note';
 import { AdSenseComplianceTab } from './AdSenseComplianceTab';
+import { AdminFloatingMenu } from './AdminFloatingMenu';
 import { BannerRotatorCustomizer } from './BannerRotatorCustomizer';
 import { CustomSnippetsTab } from './CustomSnippetsTab';
 import { HeroCustomizer } from './HeroCustomizer';
@@ -1356,95 +1356,15 @@ export function AdminDashboard({
         </div>
       </div>
 
-      {/* Parent Navigation Menus — Full-Width Responsive & Palette-Synced */}
-      <nav
-        aria-label={en ? 'Workspace Main Menu' : 'Menu Induk Ruang Editorial'}
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 lg:gap-4 w-full mb-7"
-      >
-        {[
-          {
-            id: 'notes' as const,
-            label: en ? `Notes (${notes.length})` : `Daftar Catatan (${notes.length})`,
-            subtitle: en ? 'Browse, search & manage posts' : 'Cari, filter & kelola artikel',
-            icon: FileText,
-            colors: parentMenuPalette.notes,
-          },
-          {
-            id: 'editor' as const,
-            label: editingNote ? (en ? 'Edit Note' : 'Edit Catatan') : en ? 'Compose' : 'Editor Tulis',
-            subtitle: editingNote
-              ? en
-                ? 'Editing selected article'
-                : 'Sedang menyunting artikel'
-              : en
-              ? 'Write & format new article'
-              : 'Tulis & terbitkan artikel baru',
-            icon: Edit3,
-            colors: parentMenuPalette.editor,
-          },
-          {
-            id: 'stats' as const,
-            label: en ? 'Statistics' : 'Statistik',
-            subtitle: en ? 'Human readers & bot crawlers' : 'Pembaca & log crawler bot',
-            icon: BarChart3,
-            colors: parentMenuPalette.stats,
-          },
-          {
-            id: 'settings' as const,
-            label: en ? 'Appearance & Config' : 'Tampilan & Config',
-            subtitle: en ? 'Palette, hero, brand & SEO' : 'Palet warna, hero & pengaturan',
-            icon: Settings,
-            colors: parentMenuPalette.settings,
-          },
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              aria-current={active ? 'page' : undefined}
-              style={{
-                ['--menu-bg' as string]: item.colors.bg,
-                ['--menu-hover' as string]: item.colors.hoverBg,
-                color: item.colors.text,
-                borderColor: item.colors.border,
-              }}
-              className={`group relative w-full text-left flex items-center gap-3.5 px-4 sm:px-5 py-4 min-h-[76px] sm:min-h-[86px] rounded-2xl border transition-all duration-150 bg-[var(--menu-bg)] hover:bg-[var(--menu-hover)] ${
-                active
-                  ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-slate-950 ring-slate-900 dark:ring-white shadow-lg -translate-y-0.5 opacity-100'
-                  : 'opacity-[0.88] hover:opacity-100 hover:-translate-y-0.5 hover:shadow-md'
-              }`}
-            >
-              <span
-                className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105"
-                style={{ backgroundColor: item.colors.iconBg }}
-              >
-                <Icon className="w-5 h-5 sm:w-5.5 sm:h-5.5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-base sm:text-[17px] font-display font-bold leading-snug tracking-tight truncate">
-                  {item.label}
-                </span>
-                <span
-                  className="block text-xs leading-snug mt-0.5 truncate"
-                  style={{ color: item.colors.mutedText }}
-                >
-                  {item.subtitle}
-                </span>
-              </span>
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-1.5 left-1/2 -translate-x-1/2 h-1 w-12 rounded-full"
-                  style={{ backgroundColor: item.colors.activeIndicator }}
-                />
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Parent Navigation Menus — Compact Responsive & Sticky Floating Auto-Hide */}
+      <AdminFloatingMenu
+        tab={tab}
+        onSelectTab={setTab}
+        notesCount={notes.length}
+        isEditingNote={Boolean(editingNote)}
+        en={en}
+        paletteColors={parentMenuPalette}
+      />
 
       {cfgDraft.storageMode === 'd1' && workerAlertVisible && (
         <div
@@ -3050,18 +2970,29 @@ export function AdminDashboard({
                             idleItemBorder:
                               'border-amber-200/70 dark:border-slate-800 bg-white/90 dark:bg-slate-900/75 hover:border-amber-300 dark:hover:border-slate-700',
                           },
+                          {
+                            category: 'guns-n-roses' as const,
+                            heading: en
+                              ? "Guns N' Roses Album Editions"
+                              : "Edisi Sampul Album Guns N' Roses",
+                            cardSurface:
+                              'border-rose-200/90 dark:border-rose-800/60 bg-rose-50/80 dark:bg-rose-950/25',
+                            headerBorder: 'border-rose-200/70 dark:border-rose-800/40',
+                            idleItemBorder:
+                              'border-rose-200/70 dark:border-slate-800 bg-white/90 dark:bg-slate-900/75 hover:border-rose-300 dark:hover:border-slate-700',
+                          },
                         ]
                       ).map((group) => (
                         <section
                           key={group.category}
-                          className={`rounded-xl border p-5 sm:p-6 space-y-4 ${group.cardSurface}`}
+                          className={`rounded-xl border p-3.5 sm:p-5 lg:p-6 space-y-3 lg:space-y-4 ${group.cardSurface}`}
                         >
                           <h4
-                            className={`text-sm font-display font-bold text-slate-900 dark:text-white border-b pb-3 ${group.headerBorder}`}
+                            className={`text-sm font-display font-bold text-slate-900 dark:text-white border-b pb-2.5 lg:pb-3 ${group.headerBorder}`}
                           >
                             {group.heading}
                           </h4>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 gap-2 sm:gap-2.5 lg:gap-3.5">
                             {THEME_PALETTES.filter((p) => p.category === group.category).map(
                               (palette) => {
                                 const isSelected = cfgDraft.site.palette === palette.id;
@@ -3071,22 +3002,49 @@ export function AdminDashboard({
                                 return (
                                   <div
                                     key={palette.id}
-                                    className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-2.5 ${
+                                    className={`p-2 sm:p-2.5 lg:p-3 rounded-xl border transition-all flex flex-col justify-between gap-1.5 lg:gap-2.5 ${
                                       isSelected
-                                        ? 'ml-accent-border ring-2 ring-[var(--ml-accent)] bg-white dark:bg-slate-900'
+                                        ? 'ml-accent-border ring-2 ring-[var(--ml-accent)] bg-white dark:bg-slate-900 shadow-xs'
                                         : group.idleItemBorder
                                     }`}
                                   >
                                     <button
                                       type="button"
+                                      title={palette.name}
                                       onClick={() => handleSelectPalette(palette.id)}
                                       aria-pressed={isSelected}
-                                      className="text-left w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5"
+                                      className="text-left w-full flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:justify-between gap-1.5 lg:gap-x-2"
                                     >
-                                      <p className="text-xs sm:text-sm font-display font-bold text-slate-900 dark:text-white leading-snug">
-                                        {palette.name}
-                                      </p>
-                                      <div className="flex items-center gap-1 flex-wrap shrink-0">
+                                      {/* Mobile & Tablet (<lg): visual color swatch bar ("gambar" palet) */}
+                                      <div className="lg:hidden w-full h-6 rounded-lg overflow-hidden flex border border-slate-200/80 dark:border-slate-700/80">
+                                        <span
+                                          className="w-1/5 h-full shrink-0 border-r border-slate-200/60 dark:border-slate-700/60"
+                                          style={{
+                                            backgroundColor: isDark
+                                              ? palette.darkCanvas
+                                              : palette.lightCanvas,
+                                          }}
+                                        />
+                                        {palette.colors.map((hex, idx) => (
+                                          <span
+                                            key={`${hex}-${idx}`}
+                                            className="flex-1 h-full"
+                                            style={{ backgroundColor: hex }}
+                                          />
+                                        ))}
+                                      </div>
+
+                                      <div className="flex items-start justify-between gap-1 w-full lg:w-auto">
+                                        <p className="text-[11px] sm:text-xs lg:text-sm font-display font-bold text-slate-900 dark:text-white leading-tight lg:leading-snug line-clamp-2">
+                                          {palette.name}
+                                        </p>
+                                        {isSelected && (
+                                          <Check className="lg:hidden w-3.5 h-3.5 ml-accent-text shrink-0 mt-0.5" />
+                                        )}
+                                      </div>
+
+                                      {/* Desktop (lg+): original color dots */}
+                                      <div className="hidden lg:flex items-center gap-1 flex-wrap shrink-0">
                                         {palette.colors.map((hex, idx) => (
                                           <span
                                             key={`${hex}-${idx}`}
@@ -3098,7 +3056,7 @@ export function AdminDashboard({
                                       </div>
                                     </button>
 
-                                    <div className="grid grid-cols-2 gap-1.5">
+                                    <div className="hidden lg:grid grid-cols-2 gap-1.5">
                                       <button
                                         type="button"
                                         onClick={() => handleSelectPalette(palette.id, 'light')}

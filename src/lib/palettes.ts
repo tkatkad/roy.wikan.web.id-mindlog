@@ -4,7 +4,7 @@ export interface PaletteDefinition {
   id: ThemePaletteId;
   name: string;
   persona: string;
-  category: 'standard' | 'iron-maiden';
+  category: 'standard' | 'iron-maiden' | 'guns-n-roses';
   description: string;
   lightCanvas: string;
   darkCanvas: string;
@@ -143,6 +143,37 @@ export const THEME_PALETTES: PaletteDefinition[] = [
     darkCanvas: '#0E0D12',
     colors: ['#0E0D12', '#7A1922', '#C84B63', '#D9B6A3', '#5A5C66', '#D4D6DC', '#9E7B4F'],
   },
+  // Koleksi Sampul Album Guns N' Roses
+  {
+    id: 'appetite-for-destruction',
+    name: 'Appetite for Destruction',
+    persona: "Guns N' Roses (1987)",
+    category: 'guns-n-roses',
+    description: 'Merah crimson ikonik berpadu emas amber, ungu royal, dan biru elektrik di atas hitam pekat.',
+    lightCanvas: '#FFFFFF',
+    darkCanvas: '#0D0D0E',
+    colors: ['#0D0D0E', '#C81930', '#EBA63B', '#55276E', '#2076B1', '#E56A41', '#DED0B6'],
+  },
+  {
+    id: 'use-your-illusion-i',
+    name: 'Use Your Illusion I',
+    persona: "Guns N' Roses (1991)",
+    category: 'guns-n-roses',
+    description: 'Kuning emas dan merah crimson hangat berpadu gading klasik di atas hitam legam.',
+    lightCanvas: '#FFFFFF',
+    darkCanvas: '#090807',
+    colors: ['#090807', '#E5BA0B', '#C3221D', '#D88A14', '#8D1917', '#8C8982', '#F3EFE4'],
+  },
+  {
+    id: 'use-your-illusion-ii',
+    name: 'Use Your Illusion II',
+    persona: "Guns N' Roses (1991)",
+    category: 'guns-n-roses',
+    description: 'Biru cyan elektrik dan kobalt pekat dengan periwinkle dingin di atas hitam tengah malam.',
+    lightCanvas: '#FFFFFF',
+    darkCanvas: '#060B11',
+    colors: ['#060B11', '#0088CE', '#1F2B8C', '#5D64B0', '#257CA6', '#8C96A3', '#EFF4F7'],
+  },
 ];
 
 export type ResolvedLogoVariant =
@@ -269,6 +300,9 @@ export function resolveLogoVariant(
     case 'the-trooper':
     case 'final-frontier':
     case 'dance-of-death':
+    case 'appetite-for-destruction':
+    case 'use-your-illusion-i':
+    case 'use-your-illusion-ii':
       return 'auto-industrial';
     case 'professional':
     case 'modern':

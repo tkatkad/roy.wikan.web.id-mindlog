@@ -1049,6 +1049,9 @@ const PALETTE_PRIMARY_HEX: Record<ThemePaletteId, { primary: string; secondary?:
   'the-trooper': { primary: '#c92127', secondary: '#eab338' },
   'final-frontier': { primary: '#2b6777', secondary: '#d92b2b' },
   'dance-of-death': { primary: '#7a1922', secondary: '#c84b63' },
+  'appetite-for-destruction': { primary: '#c81930', secondary: '#eba63b' },
+  'use-your-illusion-i': { primary: '#c3221d', secondary: '#e5ba0b' },
+  'use-your-illusion-ii': { primary: '#0088ce', secondary: '#1f2b8c' },
 };
 
 export interface HarmonizedHeroPalette {
