@@ -101,6 +101,318 @@ export function renderSafeMarkdownHtml(markdownText: string): string {
   });
 }
 
+export interface BodyH1IssueSample {
+  line: number;
+  kind: 'duplicate-leading' | 'extra-h1';
+  syntax: 'markdown-hash' | 'setext-equals' | 'html-h1';
+  text: string;
+}
+
+export interface BodyH1InspectionResult {
+  hasIssues: boolean;
+  duplicateLeadingCount: number;
+  extraH1Count: number;
+  totalH1Count: number;
+  samples: BodyH1IssueSample[];
+}
+
+export interface BodyH1SanitizeResult {
+  contentMd: string;
+  removedLeadingH1: boolean;
+  demotedCount: number;
+  changed: boolean;
+}
+
+function normalizeHeadingTextForCompare(raw: string): string {
+  return String(raw || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[`*_~]+/g, '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isHeadingDuplicateOfArticleTitle(headingText: string, articleTitle: string): boolean {
+  const normH = normalizeHeadingTextForCompare(headingText);
+  const normT = normalizeHeadingTextForCompare(articleTitle);
+  if (!normH || !normT) return false;
+  if (normH === normT) return true;
+  if (normH.length >= 16 && normT.length >= 16) {
+    if (normH.includes(normT) || normT.includes(normH)) return true;
+  }
+  return false;
+}
+
+/**
+ * Memeriksa & memperbaiki heading H1 di dalam body artikel (# tunggal, garis bawah ===,
+ * atau tag HTML <h1>...</h1>) tanpa menyentuh tanda # di dalam blok kode maupun blok :::locked:::.
+ */
+function processBodyHeadingsH1(
+  contentMd: string,
+  articleTitle = ''
+): BodyH1SanitizeResult & { samples: BodyH1IssueSample[]; duplicateLeadingCount: number } {
+  if (!contentMd) {
+    return {
+      contentMd,
+      removedLeadingH1: false,
+      demotedCount: 0,
+      changed: false,
+      samples: [],
+      duplicateLeadingCount: 0,
+    };
+  }
+
+  const normalizedInput = contentMd.replace(/\r\n/g, '\n');
+  const lines = normalizedInput.split('\n');
+  const out: string[] = [];
+  let activeFenceChar: '`' | '~' | null = null;
+  let activeFenceLen = 0;
+  let inLockedBlock = false;
+  let seenBodyContent = false;
+  let removedLeadingH1 = false;
+  let duplicateLeadingCount = 0;
+  let demotedCount = 0;
+  const samples: BodyH1IssueSample[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!activeFenceChar) {
+      if (!inLockedBlock && /^:::locked(?:\{[^}]*\})?\s*$/.test(trimmed)) {
+        inLockedBlock = true;
+        seenBodyContent = true;
+        out.push(line);
+        continue;
+      }
+      if (inLockedBlock) {
+        out.push(line);
+        if (/^:::\s*$/.test(trimmed)) {
+          inLockedBlock = false;
+        }
+        continue;
+      }
+    }
+
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const fChar = marker[0] as '`' | '~';
+      if (!activeFenceChar) {
+        activeFenceChar = fChar;
+        activeFenceLen = marker.length;
+      } else if (activeFenceChar === fChar && marker.length >= activeFenceLen && trimmed === marker) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      seenBodyContent = true;
+      out.push(line);
+      continue;
+    }
+
+    if (activeFenceChar) {
+      out.push(line);
+      continue;
+    }
+
+    if (!trimmed) {
+      if (seenBodyContent || out.length > 0) {
+        out.push(line);
+      }
+      continue;
+    }
+
+    // 1. Markdown ATX single-# heading (`# Judul` -> hapus bila duplikat awal, atau turunkan jadi `## Judul`)
+    const atxH1 = line.match(/^([ \t]{0,3})#(?!#)[ \t]+(.+?)(?:[ \t]+#+)?$/);
+    if (atxH1) {
+      const headingInner = atxH1[2].trim();
+      if (!seenBodyContent && isHeadingDuplicateOfArticleTitle(headingInner, articleTitle)) {
+        removedLeadingH1 = true;
+        duplicateLeadingCount += 1;
+        samples.push({
+          line: i + 1,
+          kind: 'duplicate-leading',
+          syntax: 'markdown-hash',
+          text: headingInner,
+        });
+        continue;
+      }
+      demotedCount += 1;
+      seenBodyContent = true;
+      samples.push({
+        line: i + 1,
+        kind: 'extra-h1',
+        syntax: 'markdown-hash',
+        text: headingInner,
+      });
+      out.push(`${atxH1[1]}## ${headingInner}`);
+      continue;
+    }
+
+    // 2. Setext H1 (`Judul\n====`)
+    const nextLineTrimmed = lines[i + 1]?.trim() || '';
+    if (
+      /^={3,}$/.test(nextLineTrimmed) &&
+      !/^(?:#|>|[-*+]\s|\d+[.)]\s|:::|```|~~~|<h[1-6]\b)/i.test(trimmed)
+    ) {
+      if (!seenBodyContent && isHeadingDuplicateOfArticleTitle(trimmed, articleTitle)) {
+        removedLeadingH1 = true;
+        duplicateLeadingCount += 1;
+        samples.push({
+          line: i + 1,
+          kind: 'duplicate-leading',
+          syntax: 'setext-equals',
+          text: trimmed,
+        });
+        i += 1;
+        continue;
+      }
+      demotedCount += 1;
+      seenBodyContent = true;
+      samples.push({
+        line: i + 1,
+        kind: 'extra-h1',
+        syntax: 'setext-equals',
+        text: trimmed,
+      });
+      out.push(`## ${trimmed}`);
+      i += 1;
+      continue;
+    }
+
+    // 3. Tag HTML <h1>...</h1> (satu baris berdiri sendiri, multi-baris, maupun inline)
+    if (/<h1(?:\s[^>]*)?>/i.test(line)) {
+      const standaloneHtmlH1 = trimmed.match(/^<h1(?:\s[^>]*)?>([\s\S]*?)<\/h1>$/i);
+      if (standaloneHtmlH1) {
+        const innerText = standaloneHtmlH1[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!seenBodyContent && innerText && isHeadingDuplicateOfArticleTitle(innerText, articleTitle)) {
+          removedLeadingH1 = true;
+          duplicateLeadingCount += 1;
+          samples.push({
+            line: i + 1,
+            kind: 'duplicate-leading',
+            syntax: 'html-h1',
+            text: innerText,
+          });
+          continue;
+        }
+        demotedCount += 1;
+        seenBodyContent = true;
+        samples.push({
+          line: i + 1,
+          kind: 'extra-h1',
+          syntax: 'html-h1',
+          text: innerText || standaloneHtmlH1[1].trim(),
+        });
+        out.push(`## ${innerText || standaloneHtmlH1[1].trim()}`);
+        continue;
+      }
+
+      // Tangani blok <h1> multi-baris atau tag <h1> inline
+      if (!/<\/h1>/i.test(line)) {
+        // Multi-line <h1>...\n...</h1>
+        let endIdx = i;
+        while (endIdx + 1 < lines.length && !/<\/h1>/i.test(lines[endIdx])) {
+          endIdx += 1;
+        }
+        if (endIdx > i && /<\/h1>/i.test(lines[endIdx])) {
+          const combinedRaw = lines.slice(i, endIdx + 1).join(' ');
+          const multiMatch = combinedRaw.trim().match(/^<h1(?:\s[^>]*)?>([\s\S]*?)<\/h1>$/i);
+          if (multiMatch) {
+            const innerText = multiMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!seenBodyContent && innerText && isHeadingDuplicateOfArticleTitle(innerText, articleTitle)) {
+              removedLeadingH1 = true;
+              duplicateLeadingCount += 1;
+              samples.push({
+                line: i + 1,
+                kind: 'duplicate-leading',
+                syntax: 'html-h1',
+                text: innerText,
+              });
+              i = endIdx;
+              continue;
+            }
+            demotedCount += 1;
+            seenBodyContent = true;
+            samples.push({
+              line: i + 1,
+              kind: 'extra-h1',
+              syntax: 'html-h1',
+              text: innerText || multiMatch[1].trim(),
+            });
+            out.push(`## ${innerText || multiMatch[1].trim()}`);
+            i = endIdx;
+            continue;
+          }
+        }
+      }
+
+      const replacedLine = line
+        .replace(/<h1(\b[^>]*)?>/gi, '<h2$1>')
+        .replace(/<\/h1>/gi, '</h2>');
+      if (replacedLine !== line) {
+        const strippedText = line.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        demotedCount += 1;
+        samples.push({
+          line: i + 1,
+          kind: 'extra-h1',
+          syntax: 'html-h1',
+          text: strippedText || '<h1>',
+        });
+      }
+      seenBodyContent = true;
+      out.push(replacedLine);
+      continue;
+    }
+
+    seenBodyContent = true;
+    out.push(line);
+  }
+
+  const nextContent = out.join('\n').replace(/^\n+/, '').trim();
+  const changed = removedLeadingH1 || demotedCount > 0;
+  return {
+    contentMd: changed ? nextContent : contentMd,
+    removedLeadingH1,
+    demotedCount,
+    changed,
+    samples,
+    duplicateLeadingCount,
+  };
+}
+
+export function inspectBodyHeadingsH1(
+  contentMd: string,
+  articleTitle = ''
+): BodyH1InspectionResult {
+  const res = processBodyHeadingsH1(contentMd, articleTitle);
+  return {
+    hasIssues: res.duplicateLeadingCount > 0 || res.demotedCount > 0,
+    duplicateLeadingCount: res.duplicateLeadingCount,
+    extraH1Count: res.demotedCount,
+    totalH1Count: res.duplicateLeadingCount + res.demotedCount,
+    samples: res.samples.slice(0, 6),
+  };
+}
+
+export function sanitizeBodyHeadingsH1(
+  contentMd: string,
+  articleTitle = ''
+): BodyH1SanitizeResult {
+  const res = processBodyHeadingsH1(contentMd, articleTitle);
+  return {
+    contentMd: res.contentMd,
+    removedLeadingH1: res.removedLeadingH1,
+    demotedCount: res.demotedCount,
+    changed: res.changed,
+  };
+}
+
 /**
  * Membagi HTML artikel yang sudah disanitasi menjadi dua bagian di tengah-tengah blok
  * untuk penempatan iklan In-Article tanpa memutus paragraf dari heading-nya.
@@ -600,11 +912,15 @@ export function injectTocAnchorsAndCollect(
  * Mengekstrak daftar TOC HANYA dari segmen Markdown publik dengan urutan ID anchor
  * identik seperti tampilan artikel — digunakan untuk pengayaan JSON-LD & metadata SEO.
  */
-export function extractPublicTocItemsFromNote(contentMd: string): ArticleTocItem[] {
+export function extractPublicTocItemsFromNote(
+  contentMd: string,
+  articleTitle = ''
+): ArticleTocItem[] {
   if (!contentMd || typeof DOMParser === 'undefined') return [];
+  const safeBody = sanitizeBodyHeadingsH1(contentMd, articleTitle).contentMd;
   const usedIds = new Set<string>();
   const collected: ArticleTocItem[] = [];
-  for (const seg of splitContentSegments(contentMd)) {
+  for (const seg of splitContentSegments(safeBody)) {
     if (seg.type !== 'markdown') continue;
     const safeHtml = renderSafeMarkdownHtml(seg.content);
     const anchored = injectTocAnchorsAndCollect(safeHtml, usedIds);

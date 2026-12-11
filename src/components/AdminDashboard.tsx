@@ -3,11 +3,13 @@ import {
   BarChart3,
   Bot,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Code2,
   Copy,
   Download,
+  Edit3,
   FileCheck2,
   Globe,
   Languages,
@@ -23,6 +25,7 @@ import {
   Search,
   Settings,
   Share2,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -30,6 +33,7 @@ import {
   Type,
   Upload,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -54,6 +58,12 @@ import {
   applyPaletteToDocument,
   applyThemeBackgroundMode,
 } from '../lib/palettes';
+import {
+  calculateReadingTime,
+  inspectBodyHeadingsH1,
+  sanitizeBodyHeadingsH1,
+  type BodyH1InspectionResult,
+} from '../lib/markdown';
 import { resolveAbsoluteImageUrl } from '../lib/seo';
 import { buildFrontpageSocialCopy } from '../lib/socialSeoCopy';
 import {
@@ -173,6 +183,21 @@ export function AdminDashboard({
   );
   const [editingNote, setEditingNote] = useState<Note | null>(initialEditNote || null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [h1AuditPanelOpen, setH1AuditPanelOpen] = useState(false);
+  const [h1AuditFilter, setH1AuditFilter] = useState<'all' | 'published'>('all');
+  const [h1BulkFixing, setH1BulkFixing] = useState(false);
+  const [h1SingleFixingSlug, setH1SingleFixingSlug] = useState<string | null>(null);
+  const [h1BulkProgress, setH1BulkProgress] = useState<{
+    current: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
+  const [h1AuditLastSummary, setH1AuditLastSummary] = useState<{
+    fixedCount: number;
+    removedLeading: number;
+    demotedCount: number;
+    failed: Array<{ title: string; error: string }>;
+  } | null>(null);
   const [adminNotesQuery, setAdminNotesQuery] = useState<string>('');
   const [adminNotesSort, setAdminNotesSort] = useState<'newest' | 'oldest'>('newest');
   const [adminNotesStatusFilter, setAdminNotesStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
@@ -487,6 +512,49 @@ export function AdminDashboard({
   const paginatedAdminNotes = filteredAdminNotes.slice(
     adminStartIdx,
     adminStartIdx + effectiveAdminPageSize
+  );
+
+  const bodyH1Audit = useMemo(() => {
+    const items: Array<{ note: Note; report: BodyH1InspectionResult }> = [];
+    let publishedAffectedCount = 0;
+    let draftAffectedCount = 0;
+    let totalDuplicateH1Count = 0;
+
+    for (const n of notes) {
+      const report = inspectBodyHeadingsH1(n.contentMd, n.title);
+      if (report.hasIssues) {
+        items.push({ note: n, report });
+        totalDuplicateH1Count += report.totalH1Count;
+        if (n.status === 'published') {
+          publishedAffectedCount += 1;
+        } else {
+          draftAffectedCount += 1;
+        }
+      }
+    }
+
+    items.sort((a, b) => {
+      if (a.note.status !== b.note.status) {
+        return a.note.status === 'published' ? -1 : 1;
+      }
+      return b.note.updatedAt.localeCompare(a.note.updatedAt);
+    });
+
+    return {
+      items,
+      publishedAffectedCount,
+      draftAffectedCount,
+      totalAffectedCount: items.length,
+      totalDuplicateH1Count,
+    };
+  }, [notes]);
+
+  const displayedH1AuditItems = useMemo(
+    () =>
+      h1AuditFilter === 'published'
+        ? bodyH1Audit.items.filter((item) => item.note.status === 'published')
+        : bodyH1Audit.items,
+    [bodyH1Audit.items, h1AuditFilter]
   );
 
   type AdvancedSectionId =
@@ -1110,6 +1178,147 @@ export function AdminDashboard({
           ? 'Failed to delete note.'
           : 'Gagal menghapus catatan.'
       );
+    }
+  };
+
+  const handleFixSingleBodyH1 = async (targetNote: Note) => {
+    if (h1BulkFixing || h1SingleFixingSlug) return;
+    const sanitized = sanitizeBodyHeadingsH1(targetNote.contentMd, targetNote.title);
+    if (!sanitized.changed) return;
+
+    setH1SingleFixingSlug(targetNote.slug);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setH1AuditLastSummary(null);
+
+    try {
+      const updatedNote: Note = {
+        ...targetNote,
+        contentMd: sanitized.contentMd,
+        readingTimeMin: calculateReadingTime(sanitized.contentMd),
+        updatedAt: new Date().toISOString(),
+      };
+      const saved = await storage.saveNote(updatedNote);
+      const fallbackNotes = notes.map((item) =>
+        item.slug === targetNote.slug ? saved : item
+      );
+      const refreshedNotes = (await onNotesChanged()) || fallbackNotes;
+      void syncFrontpageNow(refreshedNotes, false);
+      if (config.storageMode === 'github' && session.githubToken) {
+        void storage.syncSeoFilesToGitHub(refreshedNotes).catch(() => {});
+      }
+      setH1AuditLastSummary({
+        fixedCount: 1,
+        removedLeading: sanitized.removedLeadingH1 ? 1 : 0,
+        demotedCount: sanitized.demotedCount,
+        failed: [],
+      });
+      setStatusMessage(
+        en
+          ? `Fixed H1 headings in "${targetNote.title}" (${sanitized.removedLeadingH1 ? 'removed 1 duplicate leading H1, ' : ''}converted ${sanitized.demotedCount} heading(s) to H2).`
+          : `Heading H1 di artikel "${targetNote.title}" berhasil dirapikan (${sanitized.removedLeadingH1 ? '1 H1 duplikat awal dihapus, ' : ''}${sanitized.demotedCount} heading diturunkan ke H2).`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : en
+          ? `Failed to fix H1 headings in "${targetNote.title}".`
+          : `Gagal memperbaiki H1 di artikel "${targetNote.title}".`
+      );
+    } finally {
+      setH1SingleFixingSlug(null);
+    }
+  };
+
+  const handleBulkFixBodyH1 = async (
+    itemsToFix: Array<{ note: Note; report: BodyH1InspectionResult }>
+  ) => {
+    if (h1BulkFixing || h1SingleFixingSlug || itemsToFix.length === 0) return;
+    setH1BulkFixing(true);
+    setH1BulkProgress({
+      current: 0,
+      total: itemsToFix.length,
+      currentTitle: itemsToFix[0]?.note.title || '',
+    });
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setH1AuditLastSummary(null);
+
+    let fixedCount = 0;
+    let removedLeading = 0;
+    let demotedCount = 0;
+    const failed: Array<{ title: string; error: string }> = [];
+    const updatedBySlug = new Map<string, Note>();
+
+    try {
+      for (let i = 0; i < itemsToFix.length; i += 1) {
+        const currentNote = itemsToFix[i].note;
+        setH1BulkProgress({
+          current: i + 1,
+          total: itemsToFix.length,
+          currentTitle: currentNote.title,
+        });
+
+        const sanitized = sanitizeBodyHeadingsH1(currentNote.contentMd, currentNote.title);
+        if (!sanitized.changed) continue;
+
+        try {
+          const updatedNote: Note = {
+            ...currentNote,
+            contentMd: sanitized.contentMd,
+            readingTimeMin: calculateReadingTime(sanitized.contentMd),
+            updatedAt: new Date().toISOString(),
+          };
+          const saved = await storage.saveNote(updatedNote);
+          updatedBySlug.set(currentNote.slug, saved);
+          fixedCount += 1;
+          if (sanitized.removedLeadingH1) removedLeading += 1;
+          demotedCount += sanitized.demotedCount;
+        } catch (err) {
+          failed.push({
+            title: currentNote.title,
+            error:
+              err instanceof Error
+                ? err.message
+                : en
+                ? 'Failed to save repaired article'
+                : 'Gagal menyimpan perbaikan artikel',
+          });
+        }
+      }
+
+      if (fixedCount > 0) {
+        const fallbackList = notes.map((n) => updatedBySlug.get(n.slug) ?? n);
+        const refreshedNotes = (await onNotesChanged()) || fallbackList;
+        void syncFrontpageNow(refreshedNotes, false);
+        if (config.storageMode === 'github' && session.githubToken) {
+          void storage.syncSeoFilesToGitHub(refreshedNotes).catch(() => {});
+        }
+        setStatusMessage(
+          en
+            ? `Auto-fixed H1 headings in ${fixedCount} article(s): ${removedLeading} duplicate leading H1 removed, ${demotedCount} body H1(s) converted to H2.`
+            : `Berhasil merapikan H1 di ${fixedCount} artikel: ${removedLeading} H1 duplikat awal dihapus & ${demotedCount} H1 isi diturunkan menjadi H2.`
+        );
+      }
+
+      if (failed.length > 0) {
+        setErrorMessage(
+          en
+            ? `${failed.length} article(s) could not be saved: ${failed.map((f) => f.title).join(', ')}.`
+            : `${failed.length} artikel gagal disimpan: ${failed.map((f) => f.title).join(', ')}.`
+        );
+      }
+
+      setH1AuditLastSummary({
+        fixedCount,
+        removedLeading,
+        demotedCount,
+        failed,
+      });
+    } finally {
+      setH1BulkFixing(false);
+      setH1BulkProgress(null);
     }
   };
 
@@ -1769,7 +1978,44 @@ export function AdminDashboard({
 
                       <button
                         type="button"
-                        onClick={() => setImportModalOpen(true)}
+                        onClick={() => {
+                          setImportModalOpen(false);
+                          setH1AuditPanelOpen((prev) => !prev);
+                        }}
+                        title={
+                          en
+                            ? 'Internal data check for duplicate H1 headings (#, ===, <h1>) in existing articles'
+                            : 'Internal data check untuk mendeteksi & memperbaiki H1 ganda (#, ===, <h1>) pada artikel terbit'
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold tracking-wide rounded-lg border transition-colors min-h-[40px] ${
+                          bodyH1Audit.totalAffectedCount > 0
+                            ? h1AuditPanelOpen
+                              ? 'border-amber-500 bg-amber-600 text-white'
+                              : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                            : h1AuditPanelOpen
+                            ? 'border-emerald-500 bg-emerald-600 text-white'
+                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>{en ? 'H1 Check' : 'Cek H1'}</span>
+                        {bodyH1Audit.totalAffectedCount > 0 ? (
+                          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-600 text-white tabular-nums">
+                            {bodyH1Audit.totalAffectedCount}
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            OK
+                          </span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setH1AuditPanelOpen(false);
+                          setImportModalOpen(true);
+                        }}
                         title={
                           en
                             ? 'Import 1 or 100+ articles (JSON / Markdown)'
@@ -1804,6 +2050,323 @@ export function AdminDashboard({
                     </div>
                   )}
                 </div>
+
+                {/* Compact Internal Data Check Notice Bar when duplicate H1s are detected */}
+                {bodyH1Audit.totalAffectedCount > 0 && !h1AuditPanelOpen && (
+                  <div className="px-3 sm:px-4 py-3 border-b border-amber-200 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/35 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="text-xs text-amber-950 dark:text-amber-100 min-w-0">
+                        <p className="font-semibold">
+                          {en
+                            ? `Internal SEO Check: ${bodyH1Audit.totalAffectedCount} existing article(s) contain duplicate body H1 headings (${bodyH1Audit.publishedAffectedCount} published, ${bodyH1Audit.draftAffectedCount} draft).`
+                            : `Internal Data Check: ${bodyH1Audit.totalAffectedCount} artikel memiliki H1 ganda di dalam isi (${bodyH1Audit.publishedAffectedCount} sudah terbit, ${bodyH1Audit.draftAffectedCount} draft).`}
+                        </p>
+                        <p className="text-[11px] opacity-90 mt-0.5">
+                          {en
+                            ? 'Scans #, ===, and <h1> in article bodies (keeps # inside code blocks intact) and converts extra H1s to H2.'
+                            : 'Mendeteksi # tunggal, garis bawah ===, dan tag <h1> di isi artikel (# di blok kode tetap aman), lalu menurunkan H1 tambahan menjadi H2.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setH1AuditPanelOpen(true)}
+                        className="px-3 py-2 text-xs font-semibold rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 min-h-[40px]"
+                      >
+                        {en
+                          ? `Inspect (${bodyH1Audit.totalAffectedCount})`
+                          : `Tinjau Detail (${bodyH1Audit.totalAffectedCount})`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={h1BulkFixing || Boolean(h1SingleFixingSlug)}
+                        onClick={() => {
+                          setH1AuditPanelOpen(true);
+                          void handleBulkFixBodyH1(bodyH1Audit.items);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-60 min-h-[40px]"
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                        <span>
+                          {en
+                            ? `Auto-Fix All (${bodyH1Audit.totalAffectedCount})`
+                            : `Perbaiki Semua (${bodyH1Audit.totalAffectedCount})`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Inline Smartphone-Friendly H1 Internal Data Check Panel */}
+                {h1AuditPanelOpen && (
+                  <div className="p-3 sm:p-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-4 h-4 text-[var(--ml-accent-text)] shrink-0" />
+                          <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                            {en
+                              ? 'Internal Data Check — Article Body H1 Audit'
+                              : 'Internal Data Check — Audit Heading H1 Artikel'}
+                          </h3>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
+                          {en
+                            ? 'Checks all stored articles for extra H1 tags (# single, === Setext underline, or <h1>...</h1>). Leading H1 matching the article title is removed, remaining H1s become H2 (## / <h2>), and # comments inside fenced code blocks stay untouched.'
+                            : 'Memindai isi artikel yang tersimpan untuk mencegah H1 ganda (# tunggal, garis bawah ===, maupun <h1>...</h1>). H1 pembuka yang sama dengan judul dihapus, H1 lainnya diturunkan ke H2 (## / <h2>), dan tanda # di dalam blok kode tetap aman.'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setH1AuditPanelOpen(false)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 self-start min-h-[40px]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>{en ? 'Close Panel' : 'Tutup Panel'}</span>
+                      </button>
+                    </div>
+
+                    {/* Concise Audit Counters & Scope Filter */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100 tabular-nums">
+                          {en
+                            ? `Scanned ${notes.length} articles`
+                            : `Dipindai: ${notes.length} artikel`}
+                        </span>
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            bodyH1Audit.publishedAffectedCount > 0
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {en
+                            ? `Published issues: ${bodyH1Audit.publishedAffectedCount}`
+                            : `Terbit bermasalah: ${bodyH1Audit.publishedAffectedCount}`}
+                        </span>
+                        <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+                          {en
+                            ? `Draft issues: ${bodyH1Audit.draftAffectedCount}`
+                            : `Draft bermasalah: ${bodyH1Audit.draftAffectedCount}`}
+                        </span>
+                        {bodyH1Audit.totalDuplicateH1Count > 0 && (
+                          <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+                            {en
+                              ? `Total body H1s: ${bodyH1Audit.totalDuplicateH1Count}`
+                              : `Total H1 isi: ${bodyH1Audit.totalDuplicateH1Count}`}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-1 min-h-[40px]">
+                          <button
+                            type="button"
+                            onClick={() => setH1AuditFilter('all')}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                              h1AuditFilter === 'all'
+                                ? 'ml-accent-bg'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {en
+                              ? `All (${bodyH1Audit.totalAffectedCount})`
+                              : `Semua (${bodyH1Audit.totalAffectedCount})`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setH1AuditFilter('published')}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                              h1AuditFilter === 'published'
+                                ? 'ml-accent-bg'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {en
+                              ? `Published (${bodyH1Audit.publishedAffectedCount})`
+                              : `Terbit (${bodyH1Audit.publishedAffectedCount})`}
+                          </button>
+                        </div>
+
+                        {displayedH1AuditItems.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={h1BulkFixing || Boolean(h1SingleFixingSlug)}
+                            onClick={() => void handleBulkFixBodyH1(displayedH1AuditItems)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-60 min-h-[40px]"
+                          >
+                            <Wrench className="w-3.5 h-3.5" />
+                            <span>
+                              {h1BulkFixing && h1BulkProgress
+                                ? en
+                                  ? `Fixing ${h1BulkProgress.current}/${h1BulkProgress.total}...`
+                                  : `Memperbaiki ${h1BulkProgress.current}/${h1BulkProgress.total}...`
+                                : en
+                                ? `Auto-Fix (${displayedH1AuditItems.length})`
+                                : `Perbaiki Otomatis (${displayedH1AuditItems.length})`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Batch progress indicator */}
+                    {h1BulkFixing && h1BulkProgress && (
+                      <div className="px-3.5 py-2.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-950 dark:text-amber-100 flex items-center gap-2.5">
+                        <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-amber-600" />
+                        <span className="truncate">
+                          {en
+                            ? `Updating ${h1BulkProgress.current} of ${h1BulkProgress.total}: ${h1BulkProgress.currentTitle}`
+                            : `Menyimpan ${h1BulkProgress.current} dari ${h1BulkProgress.total}: ${h1BulkProgress.currentTitle}`}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Last repair summary */}
+                    {h1AuditLastSummary && (
+                      <div className="px-3.5 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/35 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>
+                          {en
+                            ? `Last check & repair: updated ${h1AuditLastSummary.fixedCount} article(s), removed ${h1AuditLastSummary.removedLeading} duplicate leading H1, and converted ${h1AuditLastSummary.demotedCount} body H1(s) to H2.`
+                            : `Hasil perbaikan terakhir: ${h1AuditLastSummary.fixedCount} artikel diperbarui, ${h1AuditLastSummary.removedLeading} H1 duplikat awal dihapus, dan ${h1AuditLastSummary.demotedCount} heading H1 isi diturunkan menjadi H2.`}
+                        </span>
+                      </div>
+                    )}
+
+                    {displayedH1AuditItems.length === 0 ? (
+                      <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/25 p-5 text-center space-y-1.5">
+                        <CheckCircle2 className="w-6 h-6 mx-auto text-emerald-600 dark:text-emerald-400" />
+                        <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                          {h1AuditFilter === 'published' && bodyH1Audit.draftAffectedCount > 0
+                            ? en
+                              ? `All published articles are clean! (${bodyH1Audit.draftAffectedCount} draft article(s) still have body H1s — switch filter to All to inspect.)`
+                              : `Seluruh artikel yang sudah terbit bersih dari H1 ganda! (Masih ada ${bodyH1Audit.draftAffectedCount} draft — pilih filter Semua untuk memeriksanya.)`
+                            : en
+                            ? 'All articles pass single-H1 SEO check! Every article uses only 1 H1 from its main title.'
+                            : 'Semua artikel lolos cek H1 tunggal! Tidak ditemukan heading H1 ganda (#, ===, atau <h1>) di dalam isi artikel.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
+                        {displayedH1AuditItems.map(({ note: itemNote, report }) => {
+                          const isSingleFixing = h1SingleFixingSlug === itemNote.slug;
+                          return (
+                            <div
+                              key={itemNote.slug}
+                              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3.5 space-y-2.5"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide rounded ${
+                                        itemNote.status === 'published'
+                                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                      }`}
+                                    >
+                                      {itemNote.status === 'published'
+                                        ? en
+                                          ? 'Published'
+                                          : 'Terbit'
+                                        : 'Draft'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenNotePublic(itemNote.slug)}
+                                      className="font-display font-semibold text-sm text-slate-900 dark:text-white hover:text-[var(--ml-accent-text)] text-left break-words"
+                                    >
+                                      {itemNote.title}
+                                    </button>
+                                  </div>
+                                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all">
+                                    /{itemNote.slug}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                                    {report.duplicateLeadingCount > 0 && (
+                                      <span className="px-2 py-0.5 rounded bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 text-red-700 dark:text-red-300 font-medium">
+                                        {en
+                                          ? `${report.duplicateLeadingCount} duplicate leading H1 (will remove)`
+                                          : `${report.duplicateLeadingCount} H1 duplikat awal (dihapus)`}
+                                      </span>
+                                    )}
+                                    {report.extraH1Count > 0 && (
+                                      <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 font-medium">
+                                        {en
+                                          ? `${report.extraH1Count} body H1(s) → H2`
+                                          : `${report.extraH1Count} H1 di isi → H2`}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={h1BulkFixing || Boolean(h1SingleFixingSlug)}
+                                    onClick={() => void handleFixSingleBodyH1(itemNote)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-60 min-h-[40px]"
+                                  >
+                                    {isSingleFixing ? (
+                                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Wrench className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {isSingleFixing
+                                        ? en
+                                          ? 'Fixing...'
+                                          : 'Memperbaiki...'
+                                        : en
+                                        ? 'Auto-Fix'
+                                        : 'Perbaiki'}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingNote(itemNote);
+                                      setTab('editor');
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px]"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>Edit</span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {report.samples.length > 0 && (
+                                <div className="rounded-lg bg-slate-50 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 p-2.5 space-y-1 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                                  {report.samples.slice(0, 3).map((sample, sIdx) => (
+                                    <div key={`${itemNote.slug}-s-${sIdx}`} className="truncate">
+                                      <span className="text-slate-400 mr-1.5">
+                                        {en ? `L${sample.line}` : `B${sample.line}`} [
+                                        {sample.syntax === 'markdown-hash'
+                                          ? '#'
+                                          : sample.syntax === 'setext-equals'
+                                          ? '==='
+                                          : '<h1>'}
+                                        ]:
+                                      </span>
+                                      <span>{sample.text}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {filteredAdminNotes.length === 0 ? (
                   <div className="p-10 text-center">

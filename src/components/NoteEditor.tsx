@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Bold,
   ClipboardPaste,
   Code2,
@@ -33,10 +34,12 @@ import {
   countLockedBlocks,
   extractPublicExcerpt,
   extractPublicImages,
+  inspectBodyHeadingsH1,
   isValidSeoSlug,
   isWorthyFeaturedDimension,
   pickBestFeaturedImage,
   renderSafeMarkdownHtml,
+  sanitizeBodyHeadingsH1,
   sanitizeSlug,
   slugifyTitle,
   splitContentSegments,
@@ -925,8 +928,14 @@ export function NoteEditor({
     setSaving(true);
     setFeedback(null);
     try {
+      const h1Sanitized = sanitizeBodyHeadingsH1(contentMd, title.trim());
+      const cleanContentMd = (h1Sanitized.changed ? h1Sanitized.contentMd : contentMd).trim();
+      if (h1Sanitized.changed) {
+        setContentMd(cleanContentMd);
+      }
+
       const now = new Date().toISOString();
-      const lockedCount = countLockedBlocks(contentMd);
+      const lockedCount = countLockedBlocks(cleanContentMd);
 
       const pendingTags = tagInput.trim()
         ? tagInput
@@ -935,19 +944,19 @@ export function NoteEditor({
             .filter(Boolean)
         : [];
       const finalTags = isNewbie
-        ? suggestSmartTagsFromContent(title, contentMd, 3, existingTags, en)
+        ? suggestSmartTagsFromContent(title, cleanContentMd, 3, existingTags, en)
         : Array.from(new Set([...tags, ...pendingTags]));
 
       const finalSummary = isNewbie
-        ? extractPublicExcerpt(contentMd, 158)
-        : summary.trim() || extractPublicExcerpt(contentMd, 158);
+        ? extractPublicExcerpt(cleanContentMd, 158)
+        : summary.trim() || extractPublicExcerpt(cleanContentMd, 158);
 
-      const inlineImages = extractPublicImages(contentMd);
+      const inlineImages = extractPublicImages(cleanContentMd);
       let finalCoverImage = coverImage.trim();
 
       if (!finalCoverImage) {
         if (inlineImages.length >= 2) {
-          finalCoverImage = (await resolveAutoFeaturedImage(contentMd)) || '';
+          finalCoverImage = (await resolveAutoFeaturedImage(cleanContentMd)) || '';
         } else if (isNewbie && inlineImages.length === 1) {
           const singleUrl = inlineImages[0];
           const known = uploadedDimensionsRef.current.get(singleUrl);
@@ -1003,7 +1012,7 @@ export function NoteEditor({
         slug: finalSlug,
         title: title.trim(),
         summary: finalSummary,
-        contentMd: contentMd.trim(),
+        contentMd: cleanContentMd,
         tags: finalTags,
         status,
         hasLockedBlocks: lockedCount > 0,
@@ -1011,7 +1020,7 @@ export function NoteEditor({
         coverImage: finalCoverImage || undefined,
         coverDisplayMode: finalCoverImage ? finalCoverDisplayMode : undefined,
         author: initialNote?.author || defaultAuthor || 'Developer Owner',
-        readingTimeMin: calculateReadingTime(contentMd),
+        readingTimeMin: calculateReadingTime(cleanContentMd),
         createdAt: initialNote?.createdAt || now,
         updatedAt: now,
         sha: initialNote?.sha,
@@ -1028,7 +1037,7 @@ export function NoteEditor({
       }
       for (const oldUrl of obsoleteUrls) {
         if (oldUrl && oldUrl !== finalCoverImage) {
-          await cleanupUnusedCoverUrl(oldUrl, [finalCoverImage], contentMd);
+          await cleanupUnusedCoverUrl(oldUrl, [finalCoverImage], cleanContentMd);
         }
       }
       pendingRetireCoversRef.current.clear();
@@ -1046,7 +1055,27 @@ export function NoteEditor({
     }
   };
 
-  const previewSegments = useMemo(() => splitContentSegments(contentMd), [contentMd]);
+  const liveBodyH1Check = useMemo(
+    () => inspectBodyHeadingsH1(contentMd, title),
+    [contentMd, title]
+  );
+
+  const handleQuickFixBodyH1 = () => {
+    const fixed = sanitizeBodyHeadingsH1(contentMd, title.trim());
+    if (!fixed.changed) return;
+    commitContentChange(fixed.contentMd, 0, 0, { discrete: true });
+    setFeedback({
+      type: 'info',
+      text: en
+        ? `Fixed body H1 headings (${fixed.removedLeadingH1 ? 'removed 1 duplicate leading H1, ' : ''}converted ${fixed.demotedCount} H1 heading(s) to H2).`
+        : `Berhasil merapikan H1 isi artikel (${fixed.removedLeadingH1 ? '1 H1 duplikat awal dihapus, ' : ''}${fixed.demotedCount} heading H1 diturunkan ke H2).`,
+    });
+  };
+
+  const previewSegments = useMemo(
+    () => splitContentSegments(sanitizeBodyHeadingsH1(contentMd, title).contentMd),
+    [contentMd, title]
+  );
 
   return (
     <form ref={formRef} onSubmit={handleSubmitNote} className="space-y-6 scroll-mt-20">
@@ -1734,6 +1763,27 @@ export function NoteEditor({
                 {en ? 'Dismiss' : 'Abaikan'}
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Live H1 body detection bar */}
+        {liveBodyH1Check.hasIssues && (
+          <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                {en
+                  ? `Detected ${liveBodyH1Check.totalH1Count} body H1 heading(s) (# / === / <h1>). Your article title already generates the single H1 — saving automatically converts these to H2 (##) while keeping # inside code blocks untouched.`
+                  : `Terdeteksi ${liveBodyH1Check.totalH1Count} heading H1 (# / === / <h1>) di dalam isi artikel. Judul sudah menjadi H1 tunggal — saat disimpan otomatis dirapikan ke H2 (##) tanpa mengubah # di blok kode.`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleQuickFixBodyH1}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold whitespace-nowrap shrink-0 self-start sm:self-center"
+            >
+              {en ? 'Fix Now (H1 → H2)' : 'Rapikan Sekarang (H1 → H2)'}
+            </button>
           </div>
         )}
 

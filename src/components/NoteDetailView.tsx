@@ -7,6 +7,7 @@ import {
   injectTocAnchorsAndCollect,
   pickBestFeaturedImage,
   renderSafeMarkdownHtml,
+  sanitizeBodyHeadingsH1,
   splitContentSegments,
   splitHtmlForMidArticleAd,
   type ArticleTocItem,
@@ -192,7 +193,11 @@ export function NoteDetailView({
     [openLightboxForImg]
   );
 
-  const segments = useMemo(() => splitContentSegments(note.contentMd), [note.contentMd]);
+  const sanitizedContentMd = useMemo(
+    () => sanitizeBodyHeadingsH1(note.contentMd, note.title).contentMd,
+    [note.contentMd, note.title]
+  );
+  const segments = useMemo(() => splitContentSegments(sanitizedContentMd), [sanitizedContentMd]);
 
   const manualAdsReady = useMemo(
     () => note.status === 'published' && isManualAdsGloballyReady(config),
