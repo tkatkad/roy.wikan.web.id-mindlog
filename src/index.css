@@ -1286,7 +1286,10 @@
 
 .devlog-prose blockquote,
 .devlog-prose p[id],
-.devlog-prose li[id] {
+.devlog-prose li[id],
+.devlog-prose strong[id],
+.devlog-prose b[id],
+.devlog-prose em[id] {
   scroll-margin-top: 6.25rem;
 }
 

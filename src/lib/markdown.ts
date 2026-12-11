@@ -144,7 +144,18 @@ export function splitHtmlForMidArticleAd(
   return { beforeHtml, afterHtml };
 }
 
-export type ArticleTocTag = 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'blockquote' | 'p' | 'li';
+export type ArticleTocTag =
+  | 'h2'
+  | 'h3'
+  | 'h4'
+  | 'h5'
+  | 'h6'
+  | 'blockquote'
+  | 'p'
+  | 'li'
+  | 'b'
+  | 'strong'
+  | 'em';
 
 export interface ArticleTocItem {
   id: string;
@@ -215,9 +226,108 @@ function allocateUniqueAnchorId(
   return uniqueId;
 }
 
+function endsWithLeadInColon(raw: string): boolean {
+  const rtrimmed = raw.replace(/\s+/g, ' ').trimEnd();
+  if (!rtrimmed) return false;
+  const withoutUrlsAndTimes = rtrimmed
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, '');
+  return /:\s*$/.test(withoutUrlsAndTimes);
+}
+
+interface DomEmphasizedSubPoint {
+  el: Element;
+  tag: 'b' | 'strong' | 'em';
+  seed: string;
+}
+
+function splitParagraphIntoLineRuns(pEl: Element): ChildNode[][] {
+  const runs: ChildNode[][] = [];
+  let current: ChildNode[] = [];
+
+  for (const child of Array.from(pEl.childNodes)) {
+    if (child.nodeType === 1 && (child as Element).tagName.toLowerCase() === 'br') {
+      if (current.some((n) => n.nodeType === 1 || (n.nodeType === 3 && (n.textContent || '').trim()))) {
+        runs.push(current);
+      }
+      current = [];
+    } else {
+      current.push(child);
+    }
+  }
+
+  if (current.some((n) => n.nodeType === 1 || (n.nodeType === 3 && (n.textContent || '').trim()))) {
+    runs.push(current);
+  }
+
+  return runs;
+}
+
+function extractEmphasizedSubPointFromDomRun(
+  runNodes: ChildNode[]
+): DomEmphasizedSubPoint | null {
+  let idx = 0;
+  while (idx < runNodes.length) {
+    const node = runNodes[idx];
+    if (node.nodeType === 8) {
+      idx += 1;
+      continue;
+    }
+    if (node.nodeType === 3 && !(node.textContent || '').trim()) {
+      idx += 1;
+      continue;
+    }
+    break;
+  }
+  if (idx >= runNodes.length) return null;
+
+  const firstNode = runNodes[idx];
+  if (firstNode.nodeType !== 1) return null;
+  const firstEl = firstNode as Element;
+  const tagLower = firstEl.tagName.toLowerCase();
+  if (tagLower !== 'b' && tagLower !== 'strong' && tagLower !== 'em') {
+    return null;
+  }
+
+  const rawTagText = (firstEl.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!rawTagText) return null;
+
+  const withoutUrlsAndTimes = rawTagText
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, '');
+  const colonInside = /:\s*$/.test(withoutUrlsAndTimes);
+
+  let colonOutside = false;
+  if (!colonInside) {
+    for (let j = idx + 1; j < runNodes.length; j += 1) {
+      const nextNode = runNodes[j];
+      if (nextNode.nodeType === 8) continue;
+      if (nextNode.nodeType === 3) {
+        const txt = nextNode.textContent || '';
+        if (!txt) continue;
+        colonOutside = /^\s*:/.test(txt);
+        break;
+      }
+      break;
+    }
+  }
+
+  if (!colonInside && !colonOutside) return null;
+
+  const seed = rawTagText.replace(/[:\s]+$/u, '').trimEnd();
+  if (!seed || seed.length > 140) return null;
+
+  return {
+    el: firstEl,
+    tag: tagLower as 'b' | 'strong' | 'em',
+    seed,
+  };
+}
+
 /**
- * Mengekstrak daftar anchor otomatis dari elemen H2–H6, Blockquote, serta
- * paragraf pembuka (<p>) yang memuat tanda ":" diikuti daftar <ul><li>...</li></ul>
+ * Mengekstrak daftar anchor otomatis dari elemen H2–H6, Blockquote,
+ * paragraf pembuka (<p>) yang memuat tanda ":" diikuti daftar <ul><li>...</li></ul>,
+ * serta tag <b>... :</b>, <strong> (**... :**), dan <em> (*... :*) sebagai sub pokok pikiran
  * pada HTML publik yang sudah disanitasi DOMPurify.
  */
 export function injectTocAnchorsAndCollect(
@@ -229,7 +339,7 @@ export function injectTocAnchorsAndCollect(
   }
 
   const doc = new DOMParser().parseFromString(safeHtml, 'text/html');
-  const nodes = Array.from(doc.body.querySelectorAll('h2, h3, h4, h5, h6, blockquote, p'));
+  const nodes = Array.from(doc.body.querySelectorAll('h2, h3, h4, h5, h6, blockquote, p, hr'));
   if (nodes.length === 0) {
     return { html: safeHtml, items: [] };
   }
@@ -237,9 +347,17 @@ export function injectTocAnchorsAndCollect(
   const items: ArticleTocItem[] = [];
   let currentHeadingDepth: 0 | 1 | 2 | 3 | 4 = 0;
   let hasHeadingSeen = false;
+  let activeLeadInLevel: 0 | 1 | 2 | 3 | null = null;
 
   for (const el of nodes) {
-    const tagLower = el.tagName.toLowerCase() as ArticleTocTag;
+    const rawTag = el.tagName.toLowerCase();
+
+    if (rawTag === 'hr') {
+      activeLeadInLevel = null;
+      continue;
+    }
+
+    const tagLower = rawTag as ArticleTocTag;
 
     // Lewati blockquote bersarang di dalam blockquote lain agar tidak ganda
     if (tagLower === 'blockquote' && el.parentElement?.closest('blockquote')) {
@@ -247,76 +365,189 @@ export function injectTocAnchorsAndCollect(
     }
 
     if (tagLower === 'p') {
-      // Hanya proses <p> di alur artikel utama yang memiliki karakter ':' dan langsung diikuti <ul>
-      if (el.closest('li, blockquote, td, th')) {
+      // Hanya proses <p> di alur artikel utama
+      if (el.closest('li, blockquote, td, th, pre')) {
         continue;
       }
+
+      const runs = splitParagraphIntoLineRuns(el);
+      const subPoints = runs.map((run) => extractEmphasizedSubPointFromDomRun(run));
+      const hasSubPoints = subPoints.some(Boolean);
       const nextEl = el.nextElementSibling;
-      if (!nextEl || nextEl.tagName.toLowerCase() !== 'ul') {
-        continue;
-      }
 
-      const rawP = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!rawP || !hasLeadInColon(rawP)) {
-        continue;
-      }
+      // Kasus 1: Paragraf lead-in + <ul><li>...</li></ul>
+      if (!hasSubPoints && nextEl && nextEl.tagName.toLowerCase() === 'ul') {
+        const rawP = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!rawP || !hasLeadInColon(rawP)) {
+          continue;
+        }
 
-      const rtrimmedPSeed = rawP.replace(/[:\s]+$/u, '').trimEnd() || rawP;
-      const pPreviewText = clampTocPreviewText(rtrimmedPSeed, 72);
-      if (!pPreviewText) continue;
+        const rtrimmedPSeed = rawP.replace(/[:\s]+$/u, '').trimEnd() || rawP;
+        const pPreviewText = clampTocPreviewText(rtrimmedPSeed, 72);
+        if (!pPreviewText) continue;
 
-      const directLis = Array.from(nextEl.children).filter(
-        (child) => child.tagName.toLowerCase() === 'li'
-      );
-      if (directLis.length === 0) {
-        continue;
-      }
+        const directLis = Array.from(nextEl.children).filter(
+          (child) => child.tagName.toLowerCase() === 'li'
+        );
+        if (directLis.length === 0) {
+          continue;
+        }
 
-      const pLevel = (
-        hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0
-      ) as 0 | 1 | 2 | 3 | 4;
+        const pLevel = (
+          hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0
+        ) as 0 | 1 | 2 | 3 | 4;
 
-      const pId = allocateUniqueAnchorId(
-        el,
-        rtrimmedPSeed.split(/\s+/).slice(0, 8).join(' '),
-        '',
-        'section',
-        usedIds,
-        items.length + 1
-      );
-
-      items.push({
-        id: pId,
-        text: pPreviewText,
-        tag: 'p',
-        level: pLevel,
-        isQuote: false,
-      });
-
-      const liLevel = Math.min(4, pLevel + 1) as 0 | 1 | 2 | 3 | 4;
-      for (const liEl of directLis) {
-        const rawLi = extractDirectLiText(liEl);
-        if (!rawLi) continue;
-        const rtrimmedLiSeed = rawLi.replace(/[:\s]+$/u, '').trimEnd() || rawLi;
-        const liPreviewText = clampTocPreviewText(rtrimmedLiSeed, 64);
-        if (!liPreviewText) continue;
-
-        const liId = allocateUniqueAnchorId(
-          liEl,
-          rtrimmedLiSeed.split(/\s+/).slice(0, 7).join(' '),
+        const pId = allocateUniqueAnchorId(
+          el,
+          rtrimmedPSeed.split(/\s+/).slice(0, 8).join(' '),
           '',
-          'item',
+          'section',
           usedIds,
           items.length + 1
         );
 
         items.push({
-          id: liId,
-          text: liPreviewText,
-          tag: 'li',
-          level: liLevel,
+          id: pId,
+          text: pPreviewText,
+          tag: 'p',
+          level: pLevel,
           isQuote: false,
         });
+
+        const liLevel = Math.min(4, pLevel + 1) as 0 | 1 | 2 | 3 | 4;
+        for (const liEl of directLis) {
+          const rawLi = extractDirectLiText(liEl);
+          if (!rawLi) continue;
+          const rtrimmedLiSeed = rawLi.replace(/[:\s]+$/u, '').trimEnd() || rawLi;
+          const liPreviewText = clampTocPreviewText(rtrimmedLiSeed, 64);
+          if (!liPreviewText) continue;
+
+          const liId = allocateUniqueAnchorId(
+            liEl,
+            rtrimmedLiSeed.split(/\s+/).slice(0, 7).join(' '),
+            '',
+            'item',
+            usedIds,
+            items.length + 1
+          );
+
+          items.push({
+            id: liId,
+            text: liPreviewText,
+            tag: 'li',
+            level: liLevel,
+            isQuote: false,
+          });
+        }
+        activeLeadInLevel = null;
+        continue;
+      }
+
+      // Kasus 2: Paragraf lead-in berakhiran ":" diikuti <p> bersub-pokok <b> / **... :** / *... :*
+      if (!hasSubPoints && nextEl && nextEl.tagName.toLowerCase() === 'p') {
+        const rawP = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (rawP && endsWithLeadInColon(rawP)) {
+          const nextRuns = splitParagraphIntoLineRuns(nextEl);
+          if (nextRuns.length > 0 && extractEmphasizedSubPointFromDomRun(nextRuns[0])) {
+            const rtrimmedPSeed = rawP.replace(/[:\s]+$/u, '').trimEnd() || rawP;
+            const pPreviewText = clampTocPreviewText(rtrimmedPSeed, 72);
+            if (pPreviewText) {
+              const pLevel = (
+                hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0
+              ) as 0 | 1 | 2 | 3;
+
+              const pId = allocateUniqueAnchorId(
+                el,
+                rtrimmedPSeed.split(/\s+/).slice(0, 8).join(' '),
+                '',
+                'section',
+                usedIds,
+                items.length + 1
+              );
+
+              items.push({
+                id: pId,
+                text: pPreviewText,
+                tag: 'p',
+                level: pLevel,
+                isQuote: false,
+              });
+              activeLeadInLevel = pLevel;
+            }
+          }
+        }
+        continue;
+      }
+
+      // Kasus 3: Di dalam <p> terdapat satu atau lebih baris <b>... :</b>, **... :**, atau *... :*
+      if (hasSubPoints) {
+        for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
+          const sub = subPoints[rIdx];
+          if (rIdx === 0 && !sub && runs.length > 1 && subPoints[1]) {
+            const firstLineText = runs[0]
+              .map((n) => n.textContent || '')
+              .join('')
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (firstLineText && endsWithLeadInColon(firstLineText)) {
+              const rtrimmedPSeed = firstLineText.replace(/[:\s]+$/u, '').trimEnd() || firstLineText;
+              const pPreviewText = clampTocPreviewText(rtrimmedPSeed, 72);
+              if (pPreviewText) {
+                const pLevel = (
+                  hasHeadingSeen ? Math.min(3, currentHeadingDepth + 1) : 0
+                ) as 0 | 1 | 2 | 3;
+
+                const pId = allocateUniqueAnchorId(
+                  el,
+                  rtrimmedPSeed.split(/\s+/).slice(0, 8).join(' '),
+                  '',
+                  'section',
+                  usedIds,
+                  items.length + 1
+                );
+
+                items.push({
+                  id: pId,
+                  text: pPreviewText,
+                  tag: 'p',
+                  level: pLevel,
+                  isQuote: false,
+                });
+                activeLeadInLevel = pLevel;
+              }
+            }
+          }
+
+          if (sub) {
+            const subLevel = (
+              activeLeadInLevel !== null
+                ? Math.min(4, activeLeadInLevel + 1)
+                : hasHeadingSeen
+                ? Math.min(4, currentHeadingDepth + 1)
+                : 0
+            ) as 0 | 1 | 2 | 3 | 4;
+
+            const previewText = clampTocPreviewText(sub.seed, 64);
+            if (!previewText) continue;
+
+            const subId = allocateUniqueAnchorId(
+              sub.el,
+              sub.seed.split(/\s+/).slice(0, 7).join(' '),
+              '',
+              'item',
+              usedIds,
+              items.length + 1
+            );
+
+            items.push({
+              id: subId,
+              text: previewText,
+              tag: sub.tag,
+              level: subLevel,
+              isQuote: false,
+            });
+          }
+        }
       }
       continue;
     }
@@ -327,6 +558,8 @@ export function injectTocAnchorsAndCollect(
     const isQuote = tagLower === 'blockquote';
     const previewText = clampTocPreviewText(rawText, isQuote ? 64 : 72);
     if (!previewText) continue;
+
+    activeLeadInLevel = null;
 
     let level: 0 | 1 | 2 | 3 | 4 = 0;
     if (isQuote) {
