@@ -93,6 +93,7 @@ export const NoteImportPanel: React.FC<NoteImportPanelProps> = ({
   const [statusPolicy, setStatusPolicy] = useState<ImportStatusPolicy>('per-item');
   const [autoTitleFormat, setAutoTitleFormat] = useState(true);
   const [autoFormatContent, setAutoFormatContent] = useState(true);
+  const [autoFixBodyH1, setAutoFixBodyH1] = useState(true);
   const [autoGenerateTags, setAutoGenerateTags] = useState(true);
   const [autoGenerateSummary, setAutoGenerateSummary] = useState(true);
   const [autoCoverMode, setAutoCoverMode] = useState<ImportAutoCoverMode>(
@@ -133,6 +134,7 @@ export const NoteImportPanel: React.FC<NoteImportPanelProps> = ({
       statusPolicy,
       autoTitleFormat,
       autoFormatContent,
+      autoFixBodyH1,
       autoGenerateTags,
       autoGenerateSummary,
       autoCoverMode,
@@ -148,6 +150,7 @@ export const NoteImportPanel: React.FC<NoteImportPanelProps> = ({
       statusPolicy,
       autoTitleFormat,
       autoFormatContent,
+      autoFixBodyH1,
       autoGenerateTags,
       autoGenerateSummary,
       autoCoverMode,
@@ -944,6 +947,24 @@ export const NoteImportPanel: React.FC<NoteImportPanelProps> = ({
                 />
                 <span>{en ? 'Auto Meta Description' : 'Auto Meta Deskripsi'}</span>
               </label>
+
+              <label className="inline-flex items-center gap-2 py-1 cursor-pointer sm:col-span-2">
+                <input
+                  type="checkbox"
+                  disabled={isRunning}
+                  checked={autoFixBodyH1}
+                  onChange={(e) => {
+                    setAutoFixBodyH1(e.target.checked);
+                    setStagedItems(null);
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 shrink-0"
+                />
+                <span>
+                  {en
+                    ? 'Auto-fix H1 / single # in body (SEO)'
+                    : 'Auto Hapus/Ubah H1 (# / <h1>) di Isi (SEO)'}
+                </span>
+              </label>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 text-xs">
@@ -1344,6 +1365,9 @@ export const NoteImportPanel: React.FC<NoteImportPanelProps> = ({
                                   item.autoApplied.titleExtracted && 'H1 Title',
                                   item.autoApplied.titleFormatted && 'Title Format',
                                   item.autoApplied.contentFormatted && 'Smart Paste',
+                                  item.autoApplied.bodyH1Removed && 'H1 Removed',
+                                  item.autoApplied.bodyH1DemotedCount > 0 &&
+                                    `H1→H2 (${item.autoApplied.bodyH1DemotedCount})`,
                                   item.autoApplied.slugAuto && 'Auto-Slug',
                                   item.autoApplied.slugRenamed && 'Slug-Renamed',
                                   item.autoApplied.tagsAuto && 'Auto-Tags',

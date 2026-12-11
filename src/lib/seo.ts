@@ -531,7 +531,7 @@ export function applyAutoSeo(
 
   if (note) {
     const thumb = resolveAbsoluteImageUrl(extractNoteThumbnail(note), baseUrl, d1WorkerUrl);
-    const tocItems = extractPublicTocItemsFromNote(note.contentMd);
+    const tocItems = extractPublicTocItemsFromNote(note.contentMd, note.title);
     const headingItems = tocItems.filter((item) => !item.isQuote && item.tag !== 'li');
     const primaryH2Sections = headingItems.filter((item) => item.level === 0);
     const articleSections = (primaryH2Sections.length > 0 ? primaryH2Sections : headingItems)

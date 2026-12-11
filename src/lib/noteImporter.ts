@@ -15,6 +15,7 @@ import {
   extractPublicImages,
   isValidSeoSlug,
   parseMarkdownWithFrontmatter,
+  sanitizeBodyHeadingsH1,
   sanitizeSlug,
   slugifyTitle,
   suggestSmartTagsFromContent,
@@ -33,6 +34,7 @@ export interface ImportOptions {
   statusPolicy: ImportStatusPolicy;
   autoTitleFormat: boolean;
   autoFormatContent: boolean;
+  autoFixBodyH1?: boolean;
   autoGenerateTags: boolean;
   autoGenerateSummary: boolean;
   autoCoverMode: ImportAutoCoverMode;
@@ -67,6 +69,8 @@ export interface ImportAutoAppliedFlags {
   authorAuto: boolean;
   statusDefaulted: boolean;
   contentFormatted: boolean;
+  bodyH1Removed: boolean;
+  bodyH1DemotedCount: number;
 }
 
 export interface StagedImportItem {
@@ -365,7 +369,9 @@ function extractLeadingH1Title(contentMd: string): {
   for (let i = 0; i < Math.min(lines.length, 8); i++) {
     const trimmed = lines[i].trim();
     if (!trimmed) continue;
-    const h1 = trimmed.match(/^#\s+(.+?)\s*#*$/);
+
+    // 1. ATX H1 (# Judul)
+    const h1 = trimmed.match(/^#(?!#)\s+(.+?)\s*#*$/);
     if (h1) {
       const remaining = [...lines.slice(0, i), ...lines.slice(i + 1)]
         .join('\n')
@@ -376,6 +382,36 @@ function extractLeadingH1Title(contentMd: string): {
         remainingBody: remaining,
       };
     }
+
+    // 2. HTML <h1>Judul</h1>
+    const htmlH1 = trimmed.match(/^<h1(?:\s[^>]*)?>([\s\S]*?)<\/h1>$/i);
+    if (htmlH1) {
+      const cleanTitle = htmlH1[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (cleanTitle) {
+        const remaining = [...lines.slice(0, i), ...lines.slice(i + 1)]
+          .join('\n')
+          .replace(/^\n+/, '')
+          .trim();
+        return {
+          extractedTitle: cleanTitle,
+          remainingBody: remaining,
+        };
+      }
+    }
+
+    // 3. Setext H1 (Judul\n====)
+    const nextTrimmed = lines[i + 1]?.trim() || '';
+    if (/^={3,}$/.test(nextTrimmed) && !/^[-*+>#`]/.test(trimmed)) {
+      const remaining = [...lines.slice(0, i), ...lines.slice(i + 2)]
+        .join('\n')
+        .replace(/^\n+/, '')
+        .trim();
+      return {
+        extractedTitle: trimmed,
+        remainingBody: remaining,
+      };
+    }
+
     break;
   }
   return { extractedTitle: '', remainingBody: contentMd };
@@ -838,6 +874,8 @@ export function parseAndVerifyImportInputs(
       authorAuto: false,
       statusDefaulted: false,
       contentFormatted: false,
+      bodyH1Removed: false,
+      bodyH1DemotedCount: 0,
     };
 
     if (raw.isInvalidRaw) {
@@ -946,6 +984,31 @@ export function parseAndVerifyImportInputs(
       if (cleaned.changed && cleaned.output.trim()) {
         contentMd = cleaned.output.trim();
         autoApplied.contentFormatted = true;
+      }
+    }
+
+    // Automatically remove duplicate leading H1 (# / <h1>) and demote any remaining body H1s to H2 (##)
+    if (options.autoFixBodyH1 !== false && contentMd) {
+      const h1Sanitized = sanitizeBodyHeadingsH1(contentMd, title);
+      if (h1Sanitized.removedLeadingH1 || h1Sanitized.demotedCount > 0) {
+        contentMd = h1Sanitized.contentMd;
+        autoApplied.bodyH1Removed = h1Sanitized.removedLeadingH1;
+        autoApplied.bodyH1DemotedCount = h1Sanitized.demotedCount;
+
+        if (h1Sanitized.removedLeadingH1) {
+          warnings.push(
+            en
+              ? 'Removed duplicate H1 (# / <h1>) heading matching the title at top of body (only 1 H1 is allowed per article).'
+              : 'Otomatis menghapus 1 heading H1 (# / <h1>) duplikat di awal isi karena tag H1 utama dibuat otomatis dari judul artikel.'
+          );
+        }
+        if (h1Sanitized.demotedCount > 0) {
+          warnings.push(
+            en
+              ? `Converted ${h1Sanitized.demotedCount} body H1 (# / <h1>) heading(s) to H2 (##) for valid single-H1 SEO structure.`
+              : `Otomatis mengubah ${h1Sanitized.demotedCount} heading H1 (# / <h1>) di dalam isi artikel menjadi H2 (##) agar struktur SEO tetap 1 H1.`
+          );
+        }
       }
     }
 
