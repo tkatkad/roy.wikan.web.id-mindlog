@@ -471,10 +471,20 @@ export function getRuntimeConfig(): DevLogConfig {
 
   merged.site.baseUrl = merged.site.baseUrl.replace(/\/+$/, '');
   if (merged.d1.workerUrl) {
-    merged.d1.workerUrl = merged.d1.workerUrl.replace(/\/+$/, '');
+    merged.d1.workerUrl = normalizeWorkerBaseUrl(merged.d1.workerUrl);
   }
 
   return merged;
+}
+
+export function normalizeWorkerBaseUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) {
+    return trimmed;
+  }
+  const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(trimmed);
+  return `${isLocalHost ? 'http' : 'https'}://${trimmed}`;
 }
 
 export function saveRuntimeConfigOverride(partial: Partial<DevLogConfig>): DevLogConfig {
@@ -658,7 +668,7 @@ export function exportD1BootstrapConfigJsContent(cfg: DevLogConfig): string {
   const bootstrap = {
     storageMode: 'd1',
     d1: {
-      workerUrl: (cfg.d1.workerUrl || '').trim().replace(/\/+$/, ''),
+      workerUrl: normalizeWorkerBaseUrl(cfg.d1.workerUrl),
     },
   };
   return `/**

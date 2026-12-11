@@ -8,6 +8,7 @@ import {
   exportConfigJsContent,
   isDevPreviewEnvironment,
   markRemoteConfigSynced,
+  normalizeWorkerBaseUrl,
 } from '../config';
 import {
   countLockedBlocks,
@@ -224,7 +225,11 @@ export class StorageAdapter {
   private d1Token?: string;
 
   constructor(config: DevLogConfig, tokens?: { githubToken?: string; d1Token?: string }) {
-    this.config = config;
+    const normalizedWorkerUrl = normalizeWorkerBaseUrl(config.d1?.workerUrl);
+    this.config =
+      normalizedWorkerUrl !== (config.d1?.workerUrl || '')
+        ? { ...config, d1: { ...config.d1, workerUrl: normalizedWorkerUrl } }
+        : config;
     this.githubToken = tokens?.githubToken;
     this.d1Token = tokens?.d1Token;
   }
@@ -1158,7 +1163,7 @@ export async function verifyGitHubToken(token: string): Promise<{ login: string;
 }
 
 export async function verifyD1Secret(workerUrl: string, token: string): Promise<boolean> {
-  const cleanUrl = workerUrl.replace(/\/+$/, '');
+  const cleanUrl = normalizeWorkerBaseUrl(workerUrl);
   let res: Response;
   try {
     res = await fetch(`${cleanUrl}/api/auth/verify`, {

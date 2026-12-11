@@ -1,4 +1,5 @@
 import workerScriptRaw from '../../worker.js?raw';
+import { normalizeWorkerBaseUrl } from './config';
 
 const DISMISS_KEY_PREFIX = 'devlog_worker_update_dismissed_v1';
 
@@ -13,8 +14,50 @@ export function getWorkerScriptSource(): string {
   return workerScriptRaw.trimEnd() + '\n';
 }
 
-function normalizeWorkerUrl(workerUrl: string): string {
-  return workerUrl.trim().replace(/\/+$/, '');
+export function normalizeWorkerUrl(workerUrl: string): string {
+  return normalizeWorkerBaseUrl(workerUrl);
+}
+
+export function detectCurrentAllowedOrigins(configuredBaseUrl?: string): {
+  currentOrigin: string;
+  currentHostname: string;
+  origins: string[];
+  csvValue: string;
+} {
+  const list: string[] = [];
+  const addOrigin = (candidate?: string) => {
+    const raw = (candidate || '').trim();
+    if (!raw) return;
+    try {
+      const parsed = new URL(
+        /^https?:\/\//i.test(raw) ? raw : `https://${raw}`,
+        typeof window !== 'undefined' ? window.location.origin : 'https://example.com'
+      );
+      if (parsed.origin && parsed.origin !== 'null' && !list.includes(parsed.origin)) {
+        list.push(parsed.origin);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  };
+
+  let currentOrigin = '';
+  let currentHostname = '';
+  if (typeof window !== 'undefined') {
+    currentOrigin = window.location.origin;
+    currentHostname = window.location.hostname;
+    addOrigin(currentOrigin);
+  }
+  if (configuredBaseUrl) {
+    addOrigin(configuredBaseUrl);
+  }
+
+  return {
+    currentOrigin,
+    currentHostname,
+    origins: list,
+    csvValue: list.join(','),
+  };
 }
 
 function buildDismissStorageKey(workerUrl: string, version: string): string {
@@ -99,7 +142,20 @@ export async function checkWorkerSyncStatus(workerUrl: string): Promise<WorkerSy
       };
     }
 
-    const data = (await res.json()) as { ok?: boolean; version?: unknown };
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const rawBody = await res.text();
+    if (!contentType.includes('application/json') && rawBody.trim().startsWith('<')) {
+      return {
+        upToDate: false,
+        reason: 'unreachable',
+        remoteVersion: null,
+        expectedVersion: EXPECTED_WORKER_VERSION,
+        errorDetail:
+          'Endpoint mengembalikan HTML (bukan JSON Worker). Periksa apakah URL Worker sudah memakai https:// dan mengarah ke *.workers.dev',
+      };
+    }
+
+    const data = JSON.parse(rawBody) as { ok?: boolean; version?: unknown };
     const remoteVersion =
       typeof data?.version === 'string' && data.version.trim()
         ? data.version.trim()

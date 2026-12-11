@@ -8,7 +8,6 @@ import {
   Code2,
   Copy,
   Download,
-  Edit3,
   FileCheck2,
   Globe,
   Languages,
@@ -59,9 +58,11 @@ import { buildFrontpageSocialCopy } from '../lib/socialSeoCopy';
 import {
   EXPECTED_WORKER_VERSION,
   checkWorkerSyncStatus,
+  detectCurrentAllowedOrigins,
   dismissWorkerAlert,
   getWorkerScriptSource,
   isWorkerAlertDismissed,
+  normalizeWorkerUrl,
   type WorkerSyncReason,
 } from '../lib/workerSync';
 import type { StorageAdapter } from '../lib/storage/adapter';
@@ -248,6 +249,7 @@ export function AdminDashboard({
   const [workerCheckError, setWorkerCheckError] = useState<string | null>(null);
   const [checkingWorkerStatus, setCheckingWorkerStatus] = useState(false);
   const [copiedWorkerScript, setCopiedWorkerScript] = useState(false);
+  const [copiedAllowedOrigin, setCopiedAllowedOrigin] = useState(false);
   const workerAlertVisibleRef = useRef(false);
   workerAlertVisibleRef.current = workerAlertVisible;
 
@@ -323,6 +325,22 @@ export function AdminDashboard({
     }, 550);
     return () => window.clearTimeout(timer);
   }, [cfgDraft.storageMode, cfgDraft.d1.workerUrl, verifyWorkerStatus]);
+
+  const detectedAllowedOrigins = useMemo(
+    () => detectCurrentAllowedOrigins(cfgDraft.site.baseUrl),
+    [cfgDraft.site.baseUrl]
+  );
+
+  const handleCopyAllowedOrigin = async () => {
+    if (!detectedAllowedOrigins.csvValue) return;
+    try {
+      await navigator.clipboard.writeText(detectedAllowedOrigins.csvValue);
+      setCopiedAllowedOrigin(true);
+      window.setTimeout(() => setCopiedAllowedOrigin(false), 2400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleCopyWorkerScript = async () => {
     try {
@@ -1430,9 +1448,42 @@ export function AdminDashboard({
                       )
                     ) : workerAlertReason === 'unreachable' ? (
                       en ? (
-                        `Could not verify ${cfgDraft.d1.workerUrl.trim()} (${workerCheckError || 'unreachable'}). Copy & paste the latest worker.js (${EXPECTED_WORKER_VERSION}) into Cloudflare Workers Dashboard, click Deploy, then re-check.`
+                        <>
+                          Could not verify{' '}
+                          <code className="font-mono font-semibold">
+                            {normalizeWorkerUrl(cfgDraft.d1.workerUrl) || cfgDraft.d1.workerUrl.trim()}
+                          </code>{' '}
+                          ({workerCheckError || 'unreachable'}). Make sure the latest{' '}
+                          <code className="font-mono font-semibold">worker.js</code> (
+                          <code className="font-mono font-semibold">{EXPECTED_WORKER_VERSION}</code>) is pasted
+                          &amp; deployed in Cloudflare Workers Dashboard, the URL starts with{' '}
+                          <code className="font-mono font-semibold">https://</code>, and{' '}
+                          <code className="font-mono font-semibold">ALLOWED_ORIGIN</code> allows:{' '}
+                          <code className="font-mono font-semibold break-all">
+                            {detectedAllowedOrigins.csvValue || 'https://your-domain.com'}
+                          </code>{' '}
+                          (or <code className="font-mono font-semibold">*</code>).
+                        </>
                       ) : (
-                        `Gagal menghubungi ${cfgDraft.d1.workerUrl.trim()} (${workerCheckError || 'tidak terjangkau'}). Pastikan kode worker.js terbaru (${EXPECTED_WORKER_VERSION}) sudah di-paste & di-Deploy di Cloudflare Dashboard dan ALLOWED_ORIGIN mengizinkan domain ini.`
+                        <>
+                          Gagal menghubungi{' '}
+                          <code className="font-mono font-semibold">
+                            {normalizeWorkerUrl(cfgDraft.d1.workerUrl) || cfgDraft.d1.workerUrl.trim()}
+                          </code>{' '}
+                          ({workerCheckError || 'tidak terjangkau'}). Pastikan kode{' '}
+                          <code className="font-mono font-semibold">worker.js</code> terbaru (
+                          <code className="font-mono font-semibold">{EXPECTED_WORKER_VERSION}</code>) sudah
+                          di-paste &amp; di-Deploy di Cloudflare Dashboard, URL diawali{' '}
+                          <code className="font-mono font-semibold">https://</code>, dan variabel{' '}
+                          <code className="font-mono font-semibold">ALLOWED_ORIGIN</code> mengizinkan domain aktif:{' '}
+                          <code className="font-mono font-semibold break-all">
+                            {detectedAllowedOrigins.csvValue || 'https://domain-anda.com'}
+                          </code>
+                          {detectedAllowedOrigins.origins.length > 1
+                            ? ' (domain aktif saat ini & Base URL situs)'
+                            : ''}{' '}
+                          (atau <code className="font-mono font-semibold">*</code> sementara).
+                        </>
                       )
                     ) : en ? (
                       <>
@@ -1532,6 +1583,29 @@ export function AdminDashboard({
                     </span>
                   </button>
                 )}
+
+                {workerAlertReason === 'unreachable' && detectedAllowedOrigins.csvValue && (
+                  <button
+                    type="button"
+                    onClick={handleCopyAllowedOrigin}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-current/25 bg-white/75 dark:bg-slate-900/60 hover:bg-white dark:hover:bg-slate-900 transition-colors"
+                  >
+                    {copiedAllowedOrigin ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {copiedAllowedOrigin
+                        ? en
+                          ? 'Copied ALLOWED_ORIGIN!'
+                          : 'ALLOWED_ORIGIN Tersalin!'
+                        : en
+                        ? 'Copy ALLOWED_ORIGIN'
+                        : 'Salin ALLOWED_ORIGIN'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1613,7 +1687,7 @@ export function AdminDashboard({
                         className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)] min-h-[40px]"
                       >
                         <option value="all">{en ? 'All Statuses' : 'Semua Status'}</option>
-                        <option value="published">Published</option>
+                        <option value="published">{en ? 'Published' : 'Terbit'}</option>
                         <option value="draft">Draft</option>
                       </select>
 
@@ -1698,21 +1772,19 @@ export function AdminDashboard({
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900">
-                        <th className="py-3 px-4">{en ? 'Title & Slug' : 'Judul & Slug'}</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">{en ? 'Updated' : 'Diperbarui'}</th>
-                        <th className="py-3 px-4 text-right">{en ? 'Actions' : 'Aksi'}</th>
+                        <th className="py-3 px-3 sm:px-4">{en ? 'Title & Slug' : 'Judul & Slug'}</th>
+                        <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap w-[1%]">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
                       {paginatedAdminNotes.map((n) => (
                         <tr key={n.slug} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-3 sm:px-4 align-top min-w-0">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <button
                                 type="button"
                                 onClick={() => onOpenNotePublic(n.slug)}
-                                className="font-display font-semibold text-slate-900 dark:text-slate-100 hover:text-[var(--ml-accent-text)] text-left"
+                                className="font-display font-semibold text-slate-900 dark:text-slate-100 hover:text-[var(--ml-accent-text)] text-left break-words"
                               >
                                 {n.title}
                               </button>
@@ -1730,45 +1802,33 @@ export function AdminDashboard({
                                 </span>
                               )}
                             </div>
-                            <span className="block text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                            <span className="block text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5 break-all sm:break-words">
                               /{n.slug}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 whitespace-nowrap text-xs">
-                            <span
-                              className={`font-semibold ${
-                                n.status === 'published'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-amber-700 dark:text-amber-400'
-                              }`}
-                            >
-                              {n.status === 'published' ? 'Published' : 'Draft'}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                            {new Date(n.updatedAt).toLocaleDateString(en ? 'en-US' : 'id-ID')}
-                          </td>
-                          <td className="py-3.5 px-4 whitespace-nowrap text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingNote(n);
-                                  setTab('editor');
-                                }}
-                                className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                title={en ? 'Edit note' : 'Edit catatan'}
+                          <td className="py-3.5 px-3 sm:px-4 align-top whitespace-nowrap text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <span
+                                className={`text-xs font-semibold ${
+                                  n.status === 'published'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
                               >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
+                                {n.status === 'published' ? (en ? 'Published' : 'Terbit') : 'Draft'}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteNote(n)}
-                                className="p-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                                className="p-1.5 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                                 title={en ? 'Delete note' : 'Hapus catatan'}
+                                aria-label={en ? `Delete ${n.title}` : `Hapus ${n.title}`}
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                              {new Date(n.updatedAt).toLocaleDateString(en ? 'en-US' : 'id-ID')}
                             </div>
                           </td>
                         </tr>
@@ -3802,6 +3862,15 @@ export function AdminDashboard({
                                     d1: { ...p.d1, workerUrl: e.target.value },
                                   }))
                                 }
+                                onBlur={(e) => {
+                                  const normalized = normalizeWorkerUrl(e.target.value);
+                                  if (normalized !== e.target.value) {
+                                    setCfgDraft((p) => ({
+                                      ...p,
+                                      d1: { ...p.d1, workerUrl: normalized },
+                                    }));
+                                  }
+                                }}
                                 placeholder="https://mindlog-api.username.workers.dev"
                                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                               />
