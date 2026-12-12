@@ -1,6 +1,10 @@
 import { ArrowLeft, ArrowRight, Check, Edit3, Lock, Share2, ZoomIn } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isManualAdsGloballyReady, normalizeManualAdsConfig } from '../lib/adsense';
+import {
+  isManualAdsGloballyReady,
+  normalizeManualAdsConfig,
+  resolveHeroArticleAd,
+} from '../lib/adsense';
 import { isEnglishLang, normalizeSiteLanguage } from '../lib/i18n';
 import {
   extractPublicExcerpt,
@@ -27,6 +31,7 @@ import { buildArticleSocialCopy } from '../lib/socialSeoCopy';
 import type { DevLogConfig, Note, SiteLanguage } from '../types/note';
 import { AdSenseSlot } from './AdSenseSlot';
 import { ArticleTocCard } from './ArticleTocCard';
+import { HeroArticleAdBox } from './HeroArticleAdBox';
 import { ImageLightbox, type LightboxImageItem } from './ImageLightbox';
 import { InlineRelatedNotesBox } from './InlineRelatedNotesBox';
 import { LockedBlockCard } from './LockedBlockCard';
@@ -181,7 +186,8 @@ export function NoteDetailView({
   const handleArticleClick = useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
       const target = e.target as HTMLElement | null;
-      if (!target || target.tagName !== 'IMG') return;
+      if (!target || target.closest('[data-no-lightbox="true"]')) return;
+      if (target.tagName !== 'IMG') return;
       const imgEl = target as HTMLImageElement;
       const parentAnchor = imgEl.closest('a');
       if (parentAnchor) {
@@ -210,6 +216,10 @@ export function NoteDetailView({
   const manualAdsCfg = useMemo(
     () => normalizeManualAdsConfig(config.adsense.manualAds),
     [config.adsense.manualAds]
+  );
+  const heroAdResolution = useMemo(
+    () => resolveHeroArticleAd(config, note),
+    [config, note]
   );
 
   const { prevNote, nextNote, rankedRelatedPool, inlineRelatedNotes } = useMemo(() => {
@@ -452,7 +462,9 @@ export function NoteDetailView({
       {/* Article Header */}
       <article ref={articleRef} onClick={handleArticleClick}>
         <header className="mb-8">
-          {featuredImageSrc && (() => {
+          {heroAdResolution.shouldReplaceHeroCover ? (
+            <HeroArticleAdBox config={config} note={note} />
+          ) : featuredImageSrc && (() => {
             const isSquareOrPortrait =
               featuredAspectRatio !== null
                 ? featuredAspectRatio <= 1.25

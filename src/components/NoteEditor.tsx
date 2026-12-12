@@ -144,6 +144,9 @@ export function NoteEditor({
   const [tagInput, setTagInput] = useState('');
   const [summary, setSummary] = useState(initialNote?.summary || '');
   const [coverImage, setCoverImage] = useState(initialNote?.coverImage || '');
+  const [coverSource, setCoverSource] = useState<'generated' | 'manual' | 'inline' | undefined>(
+    initialNote?.coverSource
+  );
   const [coverDisplayMode, setCoverDisplayMode] = useState<CoverDisplayMode>(
     initialNote?.coverDisplayMode === 'card-og-only' ? 'card-og-only' : 'poster'
   );
@@ -601,6 +604,7 @@ export function NoteEditor({
           isWorthyFeaturedDimension(compressed.width, compressed.height)
         ) {
           setCoverImage(uploadedUrl);
+          setCoverSource('inline');
           assignedCover = true;
         }
         const origKb = Math.round(compressed.originalSizeBytes / 1024);
@@ -826,6 +830,7 @@ export function NoteEditor({
         effectiveCoverResolution
       );
       setCoverImage(url);
+      setCoverSource('generated');
       const kb = Math.max(1, Math.round(sizeBytes / 1024));
       setFeedback({
         type: 'info',
@@ -851,6 +856,7 @@ export function NoteEditor({
   const handleClearCoverClick = () => {
     const prevCover = coverImage.trim();
     setCoverImage('');
+    setCoverSource(undefined);
     if (!prevCover) return;
     if (prevCover === initialSavedCoverRef.current) {
       pendingRetireCoversRef.current.add(prevCover);
@@ -953,10 +959,12 @@ export function NoteEditor({
 
       const inlineImages = extractPublicImages(cleanContentMd);
       let finalCoverImage = coverImage.trim();
+      let finalCoverSource = finalCoverImage ? coverSource : undefined;
 
       if (!finalCoverImage) {
         if (inlineImages.length >= 2) {
           finalCoverImage = (await resolveAutoFeaturedImage(cleanContentMd)) || '';
+          if (finalCoverImage) finalCoverSource = 'inline';
         } else if (isNewbie && inlineImages.length === 1) {
           const singleUrl = inlineImages[0];
           const known = uploadedDimensionsRef.current.get(singleUrl);
@@ -969,6 +977,7 @@ export function NoteEditor({
               height: probed.height,
             });
             finalCoverImage = probed.url;
+            finalCoverSource = 'inline';
           }
         }
       }
@@ -992,10 +1001,16 @@ export function NoteEditor({
             effectiveCoverResolution
           );
           finalCoverImage = generated.url;
+          finalCoverSource = 'generated';
           setCoverImage(generated.url);
+          setCoverSource('generated');
         } catch (coverErr) {
           console.warn('Gagal auto-generate cover Hero saat publish:', coverErr);
         }
+      }
+
+      if (finalCoverImage && !finalCoverSource && inlineImages.includes(finalCoverImage)) {
+        finalCoverSource = 'inline';
       }
 
       // Di Mode Pemula, pilih mode tampilan cover otomatis demi SEO & tata letak terbaik:
@@ -1019,6 +1034,7 @@ export function NoteEditor({
         lockedCount,
         coverImage: finalCoverImage || undefined,
         coverDisplayMode: finalCoverImage ? finalCoverDisplayMode : undefined,
+        coverSource: finalCoverImage ? finalCoverSource : undefined,
         author: initialNote?.author || defaultAuthor || 'Developer Owner',
         readingTimeMin: calculateReadingTime(cleanContentMd),
         createdAt: initialNote?.createdAt || now,
@@ -1382,7 +1398,11 @@ export function NoteEditor({
                 <input
                   type="text"
                   value={coverImage}
-                  onChange={(e) => setCoverImage(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setCoverImage(nextVal);
+                    setCoverSource(nextVal.trim() ? 'manual' : undefined);
+                  }}
                   placeholder={en ? 'Auto if > 1 images...' : 'Otomatis jika > 1 gambar...'}
                   className="w-full px-3 py-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[42px]"
                 />

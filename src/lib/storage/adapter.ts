@@ -72,6 +72,12 @@ function coercePreloadedNote(raw: unknown): Note | null {
       item.coverDisplayMode === 'card-og-only' || item.coverDisplayMode === 'poster'
         ? item.coverDisplayMode
         : undefined,
+    coverSource:
+      item.coverSource === 'generated' ||
+      item.coverSource === 'manual' ||
+      item.coverSource === 'inline'
+        ? item.coverSource
+        : undefined,
     author: typeof item.author === 'string' && item.author ? item.author : 'Developer Owner',
     readingTimeMin:
       Number.isFinite(Number(item.readingTimeMin)) && Number(item.readingTimeMin) >= 1
@@ -690,6 +696,7 @@ export class StorageAdapter {
     synced: boolean;
     target: 'd1' | 'github' | 'local-only';
     updatedAt?: string | null;
+    workerNeedsRedeploy?: boolean;
     reason?: 'no-d1-token' | 'no-github-token' | 'no-remote-backend';
     error?: string;
   }> {
@@ -739,15 +746,36 @@ export class StorageAdapter {
           };
           updatedAt?: string | null;
         };
+        const sentHeroAd = cfg.adsense?.heroArticleAd;
+        const sentHeroHasConfig = Boolean(
+          sentHeroAd &&
+            (sentHeroAd.enabled ||
+              (sentHeroAd.mode && sentHeroAd.mode !== 'off') ||
+              (sentHeroAd.slotId || '').trim() ||
+              (sentHeroAd.customHtml || '').trim() ||
+              (sentHeroAd.customSlots || []).some((s) => Boolean(s?.enabled || (s?.html || '').trim())))
+        );
+        const workerReturnedHeroAd = Boolean(
+          data.config?.adsense &&
+            Object.prototype.hasOwnProperty.call(data.config.adsense, 'heroArticleAd')
+        );
+        const workerNeedsRedeploy = sentHeroHasConfig && !workerReturnedHeroAd;
+
         const syncedPayload = {
           site: data.config?.site || cfg.site,
-          adsense: data.config?.adsense || cfg.adsense,
+          adsense: workerNeedsRedeploy
+            ? {
+                ...(data.config?.adsense || cfg.adsense),
+                heroArticleAd: cfg.adsense.heroArticleAd,
+              }
+            : data.config?.adsense || cfg.adsense,
         };
         markRemoteConfigSynced(syncedPayload, data.updatedAt);
         return {
           synced: true,
           target: 'd1',
           updatedAt: data.updatedAt || null,
+          workerNeedsRedeploy,
         };
       } catch {
         const enCfg = isEnglishLang(cfg.site.language);

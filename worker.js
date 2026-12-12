@@ -16,7 +16,7 @@ const WORKER_SCRIPT_VERSION = '2026-12-11.frontpage-ssr-v4';
 
 const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran gambar Base64 di row D1 (~550 KB)
 const MAX_NOTE_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body JSON
-const MAX_CONFIG_PAYLOAD_BYTES = 128 * 1024; // 128 KB max body untuk config tampilan, banner rotator & situs
+const MAX_CONFIG_PAYLOAD_BYTES = 256 * 1024; // 256 KB max body untuk config tampilan, 10 slot hero promo, banner rotator & situs
 const MAX_SMALL_PAYLOAD_BYTES = 4096; // 4 KB max body untuk auth/track
 
 // Pengaturan Anti-Brute-Force & Anti-Flood L7
@@ -557,6 +557,47 @@ function sanitizeSiteConfigPayload(raw, existing = {}) {
       topArticle: sanitizeSlot(m.topArticle, 'display-responsive'),
       midArticle: sanitizeSlot(m.midArticle, 'in-article'),
       bottomArticle: sanitizeSlot(m.bottomArticle, 'display-responsive'),
+    };
+  }
+  if (
+    'heroArticleAd' in srcAdsense &&
+    srcAdsense.heroArticleAd &&
+    typeof srcAdsense.heroArticleAd === 'object'
+  ) {
+    const h = srcAdsense.heroArticleAd;
+    const digits = String(h.slotId || '').replace(/\D/g, '');
+    const cleanSlotId = digits.length >= 6 && digits.length <= 20 ? digits : '';
+    const validMode =
+      h.mode === 'adsense' || h.mode === 'custom' || h.mode === 'rotated-both' || h.mode === 'off'
+        ? h.mode
+        : 'off';
+    const validFormat =
+      h.format === 'display-responsive' || h.format === 'in-article' || h.format === 'multiplex'
+        ? h.format
+        : 'display-responsive';
+    const rawSlots = Array.isArray(h.customSlots) ? h.customSlots : [];
+    const customSlots = [];
+    for (let i = 0; i < 10; i++) {
+      const slotNum = i + 1;
+      const found = rawSlots.find((s) => s && Number(s.id) === slotNum) || rawSlots[i];
+      const sObj = found && typeof found === 'object' ? found : {};
+      customSlots.push({
+        id: slotNum,
+        enabled: Boolean(sObj.enabled),
+        name: str(sObj.name, 60),
+        label: str(sObj.label, 40).trim(),
+        html: str(sObj.html, 8000),
+      });
+    }
+    adsense.heroArticleAd = {
+      enabled: Boolean(h.enabled),
+      mode: validMode,
+      rotationOrder: h.rotationOrder === 'random' ? 'random' : 'sequential',
+      slotId: cleanSlotId,
+      format: validFormat,
+      customHtml: str(h.customHtml, 8000),
+      customLabel: str(h.customLabel, 40).trim(),
+      customSlots,
     };
   }
 

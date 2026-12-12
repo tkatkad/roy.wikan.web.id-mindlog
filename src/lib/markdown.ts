@@ -1450,6 +1450,12 @@ export function parseMarkdownWithFrontmatter(
 
   const coverDisplayMode =
     meta.coverDisplayMode === 'card-og-only' ? 'card-og-only' : 'poster';
+  const coverSource =
+    meta.coverSource === 'generated' ||
+    meta.coverSource === 'manual' ||
+    meta.coverSource === 'inline'
+      ? meta.coverSource
+      : undefined;
 
   return {
     id: meta.id || slug,
@@ -1463,6 +1469,7 @@ export function parseMarkdownWithFrontmatter(
     lockedCount,
     coverImage: meta.coverImage || undefined,
     coverDisplayMode: meta.coverImage ? coverDisplayMode : undefined,
+    coverSource: meta.coverImage ? coverSource : undefined,
     author: meta.author || 'Developer Owner',
     readingTimeMin: Number(meta.readingTimeMin) || calculateReadingTime(body),
     createdAt: meta.createdAt || now,
@@ -1495,6 +1502,9 @@ export function serializeNoteToMarkdown(note: Note): string {
     lines.push(`coverImage: "${esc(note.coverImage)}"`);
     if (note.coverDisplayMode === 'card-og-only') {
       lines.push(`coverDisplayMode: "card-og-only"`);
+    }
+    if (note.coverSource) {
+      lines.push(`coverSource: "${note.coverSource}"`);
     }
   }
 

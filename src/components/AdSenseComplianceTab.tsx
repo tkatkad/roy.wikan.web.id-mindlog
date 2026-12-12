@@ -7,18 +7,25 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileCheck2,
   Globe,
+  Image as ImageIcon,
   Layers,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  HERO_PROMO_SLOT_COUNT,
+  MAX_HERO_PROMO_HTML_CHARS,
   auditAdSenseReadiness,
   buildAdSenseSlotSnippet,
   generateAdsTxt,
+  getActiveHeroPromoSlots,
   normalizeAdSlotId,
+  normalizeHeroArticleAdConfig,
   normalizeManualAdsConfig,
   normalizePublisherId,
   parseAdSenseUnitSnippet,
@@ -32,8 +39,13 @@ import type {
   AdSenseSlotFormat,
   AdminSession,
   DevLogConfig,
+  HeroArticleAdConfig,
+  HeroArticleAdMode,
+  HeroArticleAdRotationOrder,
+  HeroPromoSlot,
   Note,
 } from '../types/note';
+import { HeroCustomPromoEmbed } from './HeroArticleAdBox';
 import type { LegalPageId } from './LegalPagesView';
 
 type ManualSlotKey = 'topArticle' | 'midArticle' | 'bottomArticle';
@@ -43,6 +55,7 @@ interface AdSenseComplianceTabProps {
   notes: Note[];
   session: AdminSession;
   storage: StorageAdapter;
+  onChangeDraft?: (nextAdsense: AdSenseConfig) => void;
   onSaveAdsenseConfig: (nextAdsense: AdSenseConfig) => void;
   onOpenLegalPage: (page: LegalPageId) => void;
 }
@@ -62,17 +75,25 @@ export function AdSenseComplianceTab({
   notes,
   session,
   storage,
+  onChangeDraft,
   onSaveAdsenseConfig,
   onOpenLegalPage,
 }: AdSenseComplianceTabProps) {
   const [form, setForm] = useState<AdSenseConfig>(() => ({
     ...config.adsense,
     manualAds: normalizeManualAdsConfig(config.adsense.manualAds),
+    heroArticleAd: normalizeHeroArticleAdConfig(config.adsense.heroArticleAd),
   }));
   const [copiedAdsTxt, setCopiedAdsTxt] = useState(false);
   const [copiedSlotKey, setCopiedSlotKey] = useState<ManualSlotKey | null>(null);
+  const [copiedHeroSnippet, setCopiedHeroSnippet] = useState(false);
+  const [activeHeroSlotIdx, setActiveHeroSlotIdx] = useState(0);
+  const [showHeroPromoPreview, setShowHeroPromoPreview] = useState(false);
   const [syncingAdsTxt, setSyncingAdsTxt] = useState(false);
+  const [d1WorkerMissingHeroAd, setD1WorkerMissingHeroAd] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const onChangeDraftRef = useRef(onChangeDraft);
+  onChangeDraftRef.current = onChangeDraft;
 
   const en = isEnglishLang(config.site.language);
 
@@ -80,17 +101,50 @@ export function AdSenseComplianceTab({
     setForm({
       ...config.adsense,
       manualAds: normalizeManualAdsConfig(config.adsense.manualAds),
+      heroArticleAd: normalizeHeroArticleAdConfig(config.adsense.heroArticleAd),
     });
   }, [config.adsense]);
+
+  useEffect(() => {
+    if (config.storageMode !== 'd1' || !config.d1.workerUrl.trim()) {
+      setD1WorkerMissingHeroAd(false);
+      return;
+    }
+    let cancelled = false;
+    storage.loadRemoteConfig().then((remote) => {
+      if (cancelled || !remote?.config?.adsense) return;
+      const hasField = Object.prototype.hasOwnProperty.call(
+        remote.config.adsense,
+        'heroArticleAd'
+      );
+      setD1WorkerMissingHeroAd(!hasField);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [config.storageMode, config.d1.workerUrl, config.adsense, storage]);
+
+  const updateForm = useCallback((updater: (prev: AdSenseConfig) => AdSenseConfig) => {
+    setForm((prev) => {
+      const next = updater(prev);
+      queueMicrotask(() => onChangeDraftRef.current?.(next));
+      return next;
+    });
+  }, []);
 
   const manualAds: AdSenseManualSlotsConfig = useMemo(
     () => normalizeManualAdsConfig(form.manualAds),
     [form.manualAds]
   );
 
+  const heroArticleAd: HeroArticleAdConfig = useMemo(
+    () => normalizeHeroArticleAdConfig(form.heroArticleAd),
+    [form.heroArticleAd]
+  );
+
   const previewConfig: DevLogConfig = useMemo(
-    () => ({ ...config, adsense: { ...form, manualAds } }),
-    [config, form, manualAds]
+    () => ({ ...config, adsense: { ...form, manualAds, heroArticleAd } }),
+    [config, form, manualAds, heroArticleAd]
   );
 
   const auditItems = useMemo(
@@ -107,7 +161,7 @@ export function AdSenseComplianceTab({
   const passedCount = auditItems.filter((i) => i.status === 'pass').length;
 
   const updateManualAds = (updater: (prev: AdSenseManualSlotsConfig) => AdSenseManualSlotsConfig) => {
-    setForm((prev) => ({
+    updateForm((prev) => ({
       ...prev,
       manualAds: updater(normalizeManualAdsConfig(prev.manualAds)),
     }));
@@ -132,7 +186,7 @@ export function AdSenseComplianceTab({
     if (trimmed.includes('<ins') || trimmed.includes('data-ad-slot') || trimmed.includes('pub-')) {
       const parsed = parseAdSenseUnitSnippet(trimmed);
       if (parsed.publisherId && !normalizePublisherId(form.publisherId)) {
-        setForm((prev) => ({ ...prev, publisherId: parsed.publisherId || prev.publisherId }));
+        updateForm((prev) => ({ ...prev, publisherId: parsed.publisherId || prev.publisherId }));
       }
       if (parsed.slotId) {
         updateManualSlot(key, {
@@ -151,6 +205,63 @@ export function AdSenseComplianceTab({
 
     const digitsOnly = rawValue.replace(/\D/g, '').slice(0, 20);
     updateManualSlot(key, { slotId: digitsOnly });
+  };
+
+  const updateHeroArticleAd = (patch: Partial<HeroArticleAdConfig>) => {
+    updateForm((prev) => ({
+      ...prev,
+      heroArticleAd: normalizeHeroArticleAdConfig({
+        ...normalizeHeroArticleAdConfig(prev.heroArticleAd),
+        ...patch,
+      }),
+    }));
+  };
+
+  const updateHeroPromoSlot = (slotIndex: number, patch: Partial<HeroPromoSlot>) => {
+    updateForm((prev) => {
+      const current = normalizeHeroArticleAdConfig(prev.heroArticleAd);
+      const nextSlots = (current.customSlots || []).map((slot, idx) =>
+        idx === slotIndex ? { ...slot, ...patch } : slot
+      );
+      return {
+        ...prev,
+        heroArticleAd: normalizeHeroArticleAdConfig({
+          ...current,
+          customSlots: nextSlots,
+        }),
+      };
+    });
+  };
+
+  const handleHeroSlotIdOrSnippetChange = (rawValue: string) => {
+    const trimmed = rawValue.trim();
+    if (trimmed.includes('<ins') || trimmed.includes('data-ad-slot') || trimmed.includes('pub-')) {
+      const parsed = parseAdSenseUnitSnippet(trimmed);
+      if (parsed.publisherId && !normalizePublisherId(form.publisherId)) {
+        updateForm((prev) => ({ ...prev, publisherId: parsed.publisherId || prev.publisherId }));
+      }
+      if (parsed.slotId) {
+        updateHeroArticleAd({
+          slotId: parsed.slotId,
+          ...(parsed.format ? { format: parsed.format } : {}),
+        });
+        setFeedback({
+          type: 'ok',
+          text: en
+            ? `Smart Paste extracted Hero AdSense Slot ID (${parsed.slotId})${parsed.format ? ` and detected "${parsed.format}" format` : ''}.`
+            : `Smart Paste berhasil mengekstrak Slot ID Hero AdSense (${parsed.slotId})${parsed.format ? ` serta format "${parsed.format}"` : ''}.`,
+        });
+        return;
+      }
+    }
+    const digitsOnly = rawValue.replace(/\D/g, '').slice(0, 20);
+    updateHeroArticleAd({ slotId: digitsOnly });
+  };
+
+  const handleCopyHeroSnippet = async (snippet: string) => {
+    await navigator.clipboard.writeText(snippet);
+    setCopiedHeroSnippet(true);
+    setTimeout(() => setCopiedHeroSnippet(false), 2000);
   };
 
   const handleCopySlotSnippet = async (key: ManualSlotKey, snippet: string) => {
@@ -198,10 +309,60 @@ export function AdSenseComplianceTab({
       }
     }
 
+    const normalizedHeroAd = normalizeHeroArticleAdConfig(form.heroArticleAd);
+    const rawHeroSlot = (form.heroArticleAd?.slotId || '').trim();
+    if (rawHeroSlot && !normalizeAdSlotId(rawHeroSlot)) {
+      setFeedback({
+        type: 'err',
+        text: en
+          ? 'Invalid Hero Slot ID. Use 6–20 numeric digits from your AdSense ad unit.'
+          : 'Format Slot ID Hero AdSense tidak valid. Gunakan 6–20 digit angka dari unit iklan AdSense Anda.',
+      });
+      return;
+    }
+    if (normalizedHeroAd.enabled && normalizedHeroAd.mode === 'off') {
+      setFeedback({
+        type: 'err',
+        text: en
+          ? 'Select a Hero Ad/Promo display mode (AdSense, Custom Admin Promo, or Rotated Both), or turn the Hero replacement toggle OFF.'
+          : 'Pilih mode tampilan Kotak Iklan Hero (AdSense, Promo Kustom Admin, atau Rotasi Keduanya), atau matikan toggle pengganti Hero Cover.',
+      });
+      return;
+    }
+    const activeCustomSlots = getActiveHeroPromoSlots(normalizedHeroAd);
+    if (
+      normalizedHeroAd.enabled &&
+      normalizedHeroAd.mode === 'custom' &&
+      activeCustomSlots.length === 0
+    ) {
+      setFeedback({
+        type: 'err',
+        text: en
+          ? 'Hero Custom Promo mode is active, so enable at least 1 of the 10 promo slots and fill in its HTML/CSS/JS/image code.'
+          : 'Mode Promo Kustom Admin aktif, silakan aktifkan minimal 1 dari 10 slot promo dan isi kode HTML/CSS/JS/gambar klikable-nya.',
+      });
+      return;
+    }
+    if (
+      normalizedHeroAd.enabled &&
+      normalizedHeroAd.mode === 'rotated-both' &&
+      activeCustomSlots.length === 0 &&
+      !normalizedHeroAd.slotId
+    ) {
+      setFeedback({
+        type: 'err',
+        text: en
+          ? 'Rotated Both mode requires at least 1 enabled promo slot or an AdSense Slot ID.'
+          : 'Mode Rotasi Keduanya memerlukan minimal 1 slot promo aktif atau Slot ID AdSense.',
+      });
+      return;
+    }
+
     onSaveAdsenseConfig({
       ...form,
       publisherId: parsedPub ? parsedPub.caPub : form.publisherId.trim(),
       manualAds: normalizedManual,
+      heroArticleAd: normalizedHeroAd,
     });
     const isD1 = config.storageMode === 'd1' && Boolean(config.d1.workerUrl.trim());
     setFeedback({
@@ -222,7 +383,7 @@ export function AdSenseComplianceTab({
 
   const handleAutofillDefaults = () => {
     const today = new Date().toISOString().split('T')[0];
-    setForm((prev) => ({
+    updateForm((prev) => ({
       ...prev,
       enableCookieNotice: true,
       contactPhone: config.site.footerWhatsapp?.trim() || '+628986886061',
@@ -423,7 +584,7 @@ export function AdSenseComplianceTab({
             <input
               type="text"
               value={form.publisherId}
-              onChange={(e) => setForm((p) => ({ ...p, publisherId: e.target.value }))}
+              onChange={(e) => updateForm((p) => ({ ...p, publisherId: e.target.value }))}
               placeholder="ca-pub-1234567890123456"
               className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
@@ -438,7 +599,7 @@ export function AdSenseComplianceTab({
             <input
               type="email"
               value={form.contactEmail}
-              onChange={(e) => setForm((p) => ({ ...p, contactEmail: e.target.value }))}
+              onChange={(e) => updateForm((p) => ({ ...p, contactEmail: e.target.value }))}
               placeholder={en ? 'hello@yourdomain.com' : 'halo@domainanda.com'}
               className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
@@ -453,7 +614,7 @@ export function AdSenseComplianceTab({
             <input
               type="tel"
               value={form.contactPhone}
-              onChange={(e) => setForm((p) => ({ ...p, contactPhone: e.target.value }))}
+              onChange={(e) => updateForm((p) => ({ ...p, contactPhone: e.target.value }))}
               placeholder={config.site.footerWhatsapp || '+628986886061'}
               className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
@@ -471,7 +632,7 @@ export function AdSenseComplianceTab({
             <input
               type="text"
               value={form.legalEntityName}
-              onChange={(e) => setForm((p) => ({ ...p, legalEntityName: e.target.value }))}
+              onChange={(e) => updateForm((p) => ({ ...p, legalEntityName: e.target.value }))}
               className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
           </div>
@@ -484,7 +645,7 @@ export function AdSenseComplianceTab({
               <input
                 type="text"
                 value={form.location}
-                onChange={(e) => setForm((p) => ({ ...p, location: e.target.value }))}
+                onChange={(e) => updateForm((p) => ({ ...p, location: e.target.value }))}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
@@ -495,7 +656,7 @@ export function AdSenseComplianceTab({
               <input
                 type="date"
                 value={form.lastUpdated}
-                onChange={(e) => setForm((p) => ({ ...p, lastUpdated: e.target.value }))}
+                onChange={(e) => updateForm((p) => ({ ...p, lastUpdated: e.target.value }))}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
@@ -509,7 +670,7 @@ export function AdSenseComplianceTab({
           <textarea
             rows={3}
             value={form.aboutBio}
-            onChange={(e) => setForm((p) => ({ ...p, aboutBio: e.target.value }))}
+            onChange={(e) => updateForm((p) => ({ ...p, aboutBio: e.target.value }))}
             className="w-full p-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
           />
         </div>
@@ -521,7 +682,7 @@ export function AdSenseComplianceTab({
           <input
             type="text"
             value={form.contactNote}
-            onChange={(e) => setForm((p) => ({ ...p, contactNote: e.target.value }))}
+            onChange={(e) => updateForm((p) => ({ ...p, contactNote: e.target.value }))}
             className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
           />
         </div>
@@ -535,7 +696,7 @@ export function AdSenseComplianceTab({
           <textarea
             rows={2}
             value={form.customPrivacyExtra}
-            onChange={(e) => setForm((p) => ({ ...p, customPrivacyExtra: e.target.value }))}
+            onChange={(e) => updateForm((p) => ({ ...p, customPrivacyExtra: e.target.value }))}
             placeholder={
               en
                 ? 'e.g., affiliate disclosures or third-party analytics tools if applicable...'
@@ -551,7 +712,7 @@ export function AdSenseComplianceTab({
               type="checkbox"
               checked={form.enableVerificationScript}
               onChange={(e) =>
-                setForm((p) => ({ ...p, enableVerificationScript: e.target.checked }))
+                updateForm((p) => ({ ...p, enableVerificationScript: e.target.checked }))
               }
               className="mt-0.5 rounded border-slate-300"
             />
@@ -574,7 +735,7 @@ export function AdSenseComplianceTab({
             <input
               type="checkbox"
               checked={form.enableCookieNotice}
-              onChange={(e) => setForm((p) => ({ ...p, enableCookieNotice: e.target.checked }))}
+              onChange={(e) => updateForm((p) => ({ ...p, enableCookieNotice: e.target.checked }))}
               className="mt-0.5 rounded border-slate-300"
             />
             <span>
@@ -884,6 +1045,698 @@ export function AdSenseComplianceTab({
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Hero Auto-Cover Replacement Slot (AdSense / Custom Admin Promo / Rotated Both) */}
+        <div className="pt-5 border-t border-sky-200/80 dark:border-sky-800/50 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 ml-accent-text" />
+                <h4 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                  {en
+                    ? 'Hero Cover Ad / Promo Box (Replaces Auto-Generated Title Cover Only)'
+                    : 'Kotak Iklan / Promo Pengganti Hero Cover Otomatis'}
+                </h4>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                {en
+                  ? 'Swaps the auto-generated square typographic Hero cover above the H1 with AdSense, an Admin Custom Promo (clickable img/HTML/CSS/JS), or both rotated per view. Real featured photos, feed thumbnails, and og:image stay untouched.'
+                  : 'Mengganti gambar Hero Cover otomatis (yang hanya berisi gaya teks judul di atas H1) menjadi kotak iklan AdSense, Promo Kustom Admin (img klikable / HTML / CSS / JS), atau rotasi bergantian keduanya. Foto featured image asli, thumbnail beranda, dan og:image tetap utuh.'}
+              </p>
+            </div>
+
+            {(() => {
+              const activeSlots = getActiveHeroPromoSlots(heroArticleAd);
+              const hasCustom = activeSlots.length > 0;
+              const hasAdsenseReady =
+                Boolean(parsedPub) &&
+                manualAds.approvedByAdsense &&
+                Boolean(normalizeAdSlotId(heroArticleAd.slotId));
+
+              let badgeTone =
+                'border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900 text-slate-600 dark:text-slate-300';
+              let badgeLabel = en ? 'OFF' : 'Nonaktif';
+
+              if (heroArticleAd.enabled && heroArticleAd.mode !== 'off') {
+                if (heroArticleAd.mode === 'custom') {
+                  if (hasCustom) {
+                    badgeTone =
+                      'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300';
+                    badgeLabel = en
+                      ? `${activeSlots.length}/${HERO_PROMO_SLOT_COUNT} Promo Slots Active`
+                      : `${activeSlots.length}/${HERO_PROMO_SLOT_COUNT} Slot Promo Aktif`;
+                  } else {
+                    badgeTone =
+                      'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300';
+                    badgeLabel = en ? 'Enable >= 1 Promo Slot' : 'Aktifkan >= 1 Slot Promo';
+                  }
+                } else if (heroArticleAd.mode === 'adsense') {
+                  if (hasAdsenseReady) {
+                    badgeTone =
+                      'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300';
+                    badgeLabel = en ? 'AdSense Active' : 'AdSense Aktif';
+                  } else {
+                    badgeTone =
+                      'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300';
+                    badgeLabel = !parsedPub
+                      ? en
+                        ? 'Waiting Publisher ID'
+                        : 'Menunggu Publisher ID'
+                      : !manualAds.approvedByAdsense
+                      ? en
+                        ? 'Waiting AdSense Approval'
+                        : 'Menunggu Approval AdSense'
+                      : en
+                      ? 'Needs Slot ID'
+                      : 'Isi Slot ID';
+                  }
+                } else if (heroArticleAd.mode === 'rotated-both') {
+                  if (hasAdsenseReady && hasCustom) {
+                    badgeTone =
+                      'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300';
+                    badgeLabel = en
+                      ? `Rotating ${activeSlots.length} Promo + 1 AdSense`
+                      : `Rotasi ${activeSlots.length} Promo + 1 AdSense`;
+                  } else if (hasCustom) {
+                    badgeTone =
+                      'border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300';
+                    badgeLabel = en
+                      ? `${activeSlots.length} Promo Live (AdSense Pending)`
+                      : `${activeSlots.length} Promo Aktif (AdSense Menunggu)`;
+                  } else if (hasAdsenseReady) {
+                    badgeTone =
+                      'border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300';
+                    badgeLabel = en
+                      ? 'AdSense Live (Add Promo Slots to Rotate)'
+                      : 'AdSense Aktif (Isi Slot Promo untuk Rotasi)';
+                  } else {
+                    badgeTone =
+                      'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300';
+                    badgeLabel = en ? 'Needs Promo or AdSense' : 'Lengkapi Promo / AdSense';
+                  }
+                }
+              }
+
+              return (
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border ${badgeTone}`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{badgeLabel}</span>
+                </span>
+              );
+            })()}
+          </div>
+
+          {d1WorkerMissingHeroAd && heroArticleAd.enabled && heroArticleAd.mode !== 'off' && (
+            <div className="rounded-lg border border-amber-300 dark:border-amber-700/80 bg-amber-50/90 dark:bg-amber-950/35 px-3.5 py-3 text-xs text-amber-950 dark:text-amber-100 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1 leading-relaxed">
+                <p className="font-bold">
+                  {en
+                    ? 'Cloudflare D1 Worker needs redeploy to serve Hero Promo Slots publicly'
+                    : 'Cloudflare Worker D1 perlu di-deploy ulang agar Promo Hero tampil ke publik'}
+                </p>
+                <p>
+                  {en ? (
+                    <>
+                      Your live Worker (<code className="font-mono">{config.d1.workerUrl}</code>) does not store{' '}
+                      <code className="font-mono">heroArticleAd</code> yet because it is still running an older{' '}
+                      <code className="font-mono">worker.js</code>. Deploy the updated{' '}
+                      <code className="font-mono">worker.js</code> from this workspace to Cloudflare Workers, then click{' '}
+                      <strong>Save AdSense Settings</strong> below.
+                    </>
+                  ) : (
+                    <>
+                      Worker D1 aktif Anda (<code className="font-mono">{config.d1.workerUrl}</code>) saat ini masih
+                      menjalankan <code className="font-mono">worker.js</code> versi lama sehingga belum menyimpan{' '}
+                      <code className="font-mono">heroArticleAd</code>. Deploy ulang file{' '}
+                      <code className="font-mono">worker.js</code> terbaru di proyek ini ke Cloudflare Workers, lalu klik{' '}
+                      <strong>Simpan Pengaturan AdSense</strong> di bawah agar tampil di situs produksi.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/75 p-4 space-y-4">
+            <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={heroArticleAd.enabled}
+                onChange={(e) => {
+                  const nextChecked = e.target.checked;
+                  updateHeroArticleAd({
+                    enabled: nextChecked,
+                    mode:
+                      nextChecked && heroArticleAd.mode === 'off'
+                        ? 'custom'
+                        : heroArticleAd.mode,
+                  });
+                }}
+                className="mt-0.5 rounded border-slate-300"
+              />
+              <span>
+                {en ? (
+                  <>
+                    <strong>Replace auto-generated Hero Cover on published articles</strong> with up to 10 rotating custom promo banners/cards + 1 AdSense slot (automatically skips Drafts and articles with real photos).
+                  </>
+                ) : (
+                  <>
+                    <strong>Ganti Hero Cover hasil auto-generate di halaman artikel Published</strong> dengan rotasi hingga 10 slot banner/kartu promo kustom + 1 slot AdSense (otomatis dilewati pada Draft maupun artikel dengan foto featured image asli).
+                  </>
+                )}
+              </span>
+            </label>
+
+            {/* Mode & Rotation Order Selector */}
+            <div className="space-y-3">
+              <div>
+                <span className="block text-[11px] font-semibold mb-1.5 text-slate-700 dark:text-slate-300">
+                  {en ? 'Hero Slot Display Mode' : 'Mode Tampilan Kotak Pengganti Hero Cover'}
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'off' as HeroArticleAdMode,
+                        title: en ? 'Off (Show Hero Cover)' : 'Nonaktif (Tampil Cover Hero)',
+                        desc: en
+                          ? 'Keep showing the generated typographic Hero poster.'
+                          : 'Tetap tampilkan poster gambar Hero seperti biasa.',
+                      },
+                      {
+                        id: 'adsense' as HeroArticleAdMode,
+                        title: 'AdSense Only',
+                        desc: en
+                          ? '1 Google AdSense unit (active after Publisher ID & approval).'
+                          : '1 unit AdSense saja (aktif setelah Publisher ID & disetujui).',
+                      },
+                      {
+                        id: 'custom' as HeroArticleAdMode,
+                        title: en ? '10 Custom Promo Slots' : '10 Slot Promo Admin',
+                        desc: en
+                          ? 'Rotate up to 10 clickable banners / HTML+CSS+JS cards (active now).'
+                          : 'Rotasi hingga 10 banner klikable / kartu HTML+CSS+JS (aktif langsung).',
+                      },
+                      {
+                        id: 'rotated-both' as HeroArticleAdMode,
+                        title: en ? 'Rotated (10 Promo + 1 AdSense)' : 'Rotasi (10 Promo + 1 AdSense)',
+                        desc: en
+                          ? 'Rotates all active custom slots plus AdSense across visits.'
+                          : 'Merotasi semua slot promo aktif bersama 1 slot AdSense.',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = heroArticleAd.mode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          updateHeroArticleAd({
+                            mode: opt.id,
+                            enabled: opt.id === 'off' ? false : true,
+                          })
+                        }
+                        aria-pressed={selected}
+                        className={`text-left p-2.5 rounded-lg border transition-colors ${
+                          selected
+                            ? 'border-blue-600 bg-blue-50/90 dark:border-blue-500 dark:bg-blue-950/40'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">
+                          {opt.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(heroArticleAd.mode === 'custom' || heroArticleAd.mode === 'rotated-both') && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      {en ? 'Rotation Order:' : 'Urutan Rotasi:'}
+                    </span>
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+                      {(
+                        [
+                          {
+                            id: 'sequential' as HeroArticleAdRotationOrder,
+                            label: en ? 'Sequential (1 → 10 → AdSense)' : 'Berurutan (1 → 10 → AdSense)',
+                          },
+                          {
+                            id: 'random' as HeroArticleAdRotationOrder,
+                            label: en ? 'Random per Visit' : 'Acak per Kunjungan',
+                          },
+                        ] as const
+                      ).map((orderOpt) => {
+                        const isOrderActive =
+                          (heroArticleAd.rotationOrder || 'sequential') === orderOpt.id;
+                        return (
+                          <button
+                            key={orderOpt.id}
+                            type="button"
+                            onClick={() => updateHeroArticleAd({ rotationOrder: orderOpt.id })}
+                            aria-pressed={isOrderActive}
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                              isOrderActive
+                                ? 'bg-slate-900 text-white dark:bg-blue-600'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {orderOpt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const activePromoNums = getActiveHeroPromoSlots(heroArticleAd).map(
+                      (s) => `#${s.id}`
+                    );
+                    const hasAdInQueue =
+                      heroArticleAd.mode === 'rotated-both' &&
+                      Boolean(parsedPub) &&
+                      manualAds.approvedByAdsense &&
+                      Boolean(normalizeAdSlotId(heroArticleAd.slotId));
+                    const queueItems = [
+                      ...activePromoNums,
+                      ...(hasAdInQueue ? ['AdSense'] : []),
+                    ];
+                    return (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {queueItems.length > 0
+                          ? en
+                            ? `Active queue (${queueItems.length}): ${queueItems.join(' · ')}`
+                            : `Antrean aktif (${queueItems.length}): ${queueItems.join(' · ')}`
+                          : en
+                          ? 'No active items in rotation queue yet.'
+                          : 'Belum ada slot aktif di antrean rotasi.'}
+                      </p>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+
+            {/* AdSense Config for Hero Cover (1 AdSense Slot) */}
+            {(heroArticleAd.mode === 'adsense' || heroArticleAd.mode === 'rotated-both') && (
+              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    {en
+                      ? 'AdSense Slot (+1 Unit in Hero Rotation)'
+                      : 'Slot AdSense (+1 Unit di Antrean Rotasi Hero)'}
+                  </p>
+                  {(!parsedPub || !manualAds.approvedByAdsense) && (
+                    <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                      {en
+                        ? 'Requires valid Publisher ID & AdSense approval checkbox above before going live.'
+                        : 'Memerlukan Publisher ID valid & centang persetujuan AdSense di atas sebelum tayang.'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                      {en
+                        ? 'Hero AdSense Slot ID (or paste <ins> code)'
+                        : 'Slot ID AdSense Hero (atau tempel kode <ins>)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={heroArticleAd.slotId}
+                      onChange={(e) => handleHeroSlotIdOrSnippetChange(e.target.value)}
+                      placeholder="1234567890"
+                      className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                      {en ? 'Hero AdSense Format (Recommended: Display Responsive)' : 'Format Unit AdSense Hero (Disarankan: Display Responsive)'}
+                    </label>
+                    <select
+                      value={heroArticleAd.format}
+                      onChange={(e) =>
+                        updateHeroArticleAd({ format: e.target.value as AdSenseSlotFormat })
+                      }
+                      className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      <option value="display-responsive">
+                        Display Responsive (auto / full-width)
+                      </option>
+                      <option value="in-article">In-Article Native (fluid / in-article)</option>
+                      <option value="multiplex">Multiplex Grid (autorelaxed)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <details className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-2.5">
+                  <summary className="cursor-pointer select-none inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    <Code2 className="w-3.5 h-3.5 ml-accent-text" />
+                    <span>
+                      {en
+                        ? 'Preview Auto-Filled Hero AdSense Snippet'
+                        : 'Preview Kode AdSense Otomatis untuk Kotak Hero'}
+                    </span>
+                  </summary>
+                  <div className="mt-2 space-y-2">
+                    <pre className="p-2.5 text-[11px] font-mono rounded-md bg-slate-900 text-slate-100 overflow-x-auto leading-relaxed">
+                      {buildAdSenseSlotSnippet(form.publisherId, {
+                        slotId: heroArticleAd.slotId,
+                        format: heroArticleAd.format,
+                      })}
+                    </pre>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyHeroSnippet(
+                          buildAdSenseSlotSnippet(form.publisherId, {
+                            slotId: heroArticleAd.slotId,
+                            format: heroArticleAd.format,
+                          })
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      {copiedHeroSnippet ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>
+                        {copiedHeroSnippet
+                          ? en
+                            ? 'Copied'
+                            : 'Tersalin'
+                          : en
+                          ? 'Copy Snippet'
+                          : 'Salin Kode'}
+                      </span>
+                    </button>
+                  </div>
+                </details>
+              </div>
+            )}
+
+            {/* 10 Custom Admin Promo Slots (Clickable Img / HTML+CSS+JS Cards) */}
+            {(heroArticleAd.mode === 'custom' || heroArticleAd.mode === 'rotated-both') && (() => {
+              const allSlots = heroArticleAd.customSlots || [];
+              const safeIdx = Math.min(Math.max(0, activeHeroSlotIdx), Math.max(0, allSlots.length - 1));
+              const currentSlot = allSlots[safeIdx];
+              if (!currentSlot) return null;
+
+              return (
+                <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">
+                        {en
+                          ? '10 Custom Admin Promo Slots (Banner Image / HTML+CSS+JS Card)'
+                          : '10 Slot Banner / Kartu Promo Admin (Gambar Klikable / HTML+CSS+JS)'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {en
+                          ? 'Select Slot #1–#10 below, turn ON the slots you want in rotation, and customize each banner or promo card independently.'
+                          : 'Pilih Slot #1–#10 di bawah, aktifkan slot yang ingin ikut di-rotate, lalu isi masing-masing dengan banner gambar atau kartu promo.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Global Fallback Micro-Label */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                        {en
+                          ? 'Default Promo Micro-Label (if slot label is blank)'
+                          : 'Label Kecil Default Kotak Promo (jika label slot kosong)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={heroArticleAd.customLabel || ''}
+                        onChange={(e) =>
+                          updateHeroArticleAd({ customLabel: e.target.value.slice(0, 40) })
+                        }
+                        placeholder={en ? 'Sponsored Promo' : 'Info & Promo'}
+                        className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 10 Slot Selector Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    {allSlots.map((slot, idx) => {
+                      const isSelected = idx === safeIdx;
+                      const isLive = slot.enabled && Boolean(slot.html.trim());
+                      const isHalfReady = slot.enabled && !slot.html.trim();
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => setActiveHeroSlotIdx(idx)}
+                          aria-pressed={isSelected}
+                          className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-left transition-colors ${
+                            isSelected
+                              ? 'border-blue-600 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/45 text-blue-950 dark:text-blue-100'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className="block text-[11px] font-bold truncate">
+                              #{slot.id}{' '}
+                              {slot.name.trim()
+                                ? `· ${slot.name.trim()}`
+                                : en
+                                ? 'Promo'
+                                : 'Slot'}
+                            </span>
+                            <span className="block text-[10px] text-slate-400 dark:text-slate-500 truncate">
+                              {isLive
+                                ? en
+                                  ? 'Active'
+                                  : 'Aktif'
+                                : isHalfReady
+                                ? en
+                                  ? 'Empty'
+                                  : 'Kosong'
+                                : en
+                                ? 'OFF'
+                                : 'Mati'}
+                            </span>
+                          </div>
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isLive
+                                ? 'bg-emerald-500'
+                                : isHalfReady
+                                ? 'bg-amber-400'
+                                : 'bg-slate-300 dark:bg-slate-700'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Active Slot Editor Box */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80 dark:border-slate-800">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={currentSlot.enabled}
+                          onChange={(e) =>
+                            updateHeroPromoSlot(safeIdx, { enabled: e.target.checked })
+                          }
+                          className="rounded border-slate-300"
+                        />
+                        <span>
+                          {en
+                            ? `Enable Promo Slot #${currentSlot.id} in Rotation`
+                            : `Aktifkan Slot Promo #${currentSlot.id} dalam Rotasi`}
+                        </span>
+                      </label>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateHeroPromoSlot(safeIdx, {
+                              enabled: true,
+                              name: currentSlot.name || `Banner #${currentSlot.id}`,
+                              html: `<a href="https://domainanda.com/promo-${currentSlot.id}" target="_blank" rel="noopener noreferrer sponsored" style="display:block;max-width:728px;margin:0 auto;">\n  <img src="https://placehold.co/728x160/0f172a/ffffff?text=Banner+Promo+Slot+${currentSlot.id}" alt="Promo ${currentSlot.id}" style="width:100%;height:auto;border-radius:12px;" />\n</a>`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <ImageIcon className="w-3 h-3" />
+                          <span>{en ? 'Clickable Banner' : 'Banner Klikable'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateHeroPromoSlot(safeIdx, {
+                              enabled: true,
+                              name: currentSlot.name || `Kartu Promo #${currentSlot.id}`,
+                              html: `<style>\n  .ml-promo-${currentSlot.id}{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-radius:12px;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;text-align:left;max-width:760px;margin:0 auto;}\n  .ml-promo-${currentSlot.id}-cta{padding:8px 14px;border-radius:8px;background:#f59e0b;color:#111827;font-weight:700;font-size:12px;text-decoration:none;white-space:nowrap;}\n</style>\n<div class="ml-promo-${currentSlot.id}">\n  <div>\n    <div style="font-size:14px;font-weight:700;">Penawaran Spesial Slot #${currentSlot.id}</div>\n    <div style="font-size:12px;opacity:.88;margin-top:2px;">E-Book, template proyek, atau layanan pilihan langsung dari penulis.</div>\n  </div>\n  <a class="ml-promo-${currentSlot.id}-cta" href="https://domainanda.com/produk-${currentSlot.id}" target="_blank" rel="noopener noreferrer sponsored">Lihat Detail →</a>\n</div>`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Code2 className="w-3 h-3" />
+                          <span>{en ? 'HTML+CSS Card' : 'Kartu HTML+CSS'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateHeroPromoSlot(safeIdx, {
+                              enabled: true,
+                              name: currentSlot.name || `Promo JS #${currentSlot.id}`,
+                              html: `<style>\n  .ml-promo-js-${currentSlot.id}{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-radius:12px;background:linear-gradient(135deg,#064e3b,#047857);color:#fff;text-align:left;max-width:760px;margin:0 auto;}\n  .ml-promo-js-${currentSlot.id}-btn{padding:8px 14px;border-radius:8px;background:#fde047;color:#0f172a;font-weight:700;font-size:12px;border:none;cursor:pointer;}\n</style>\n<div class="ml-promo-js-${currentSlot.id}">\n  <div>\n    <div style="font-size:14px;font-weight:700;">Kode Kupon Diskon Slot #${currentSlot.id}</div>\n    <div style="font-size:12px;opacity:.9;margin-top:2px;">Klik tombol untuk menyalin kode promo: <strong id="ml-code-${currentSlot.id}">MINDLOG25</strong></div>\n  </div>\n  <button type="button" class="ml-promo-js-${currentSlot.id}-btn" onclick="(function(b){navigator.clipboard&&navigator.clipboard.writeText('MINDLOG25');b.textContent='Kode Disalin ✓';setTimeout(function(){b.textContent='Salin & Kunjungi'},2000);})(this);window.open('https://domainanda.com/promo','_blank','noopener');">Salin &amp; Kunjungi</button>\n</div>`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>{en ? 'Interactive JS Card' : 'Kartu JS Interaktif'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                          {en
+                            ? `Slot #${currentSlot.id} Internal Name (Admin only)`
+                            : `Nama Internal Slot #${currentSlot.id} (Hanya tampil di admin)`}
+                        </label>
+                        <input
+                          type="text"
+                          value={currentSlot.name}
+                          onChange={(e) =>
+                            updateHeroPromoSlot(safeIdx, { name: e.target.value.slice(0, 60) })
+                          }
+                          placeholder={
+                            en ? `e.g. Affiliate Banner #${currentSlot.id}` : `Misal: Banner Produk #${currentSlot.id}`
+                          }
+                          className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                          {en
+                            ? `Slot #${currentSlot.id} Micro-Label Override (Optional)`
+                            : `Label Kecil Khusus Slot #${currentSlot.id} (Opsional)`}
+                        </label>
+                        <input
+                          type="text"
+                          value={currentSlot.label}
+                          onChange={(e) =>
+                            updateHeroPromoSlot(safeIdx, { label: e.target.value.slice(0, 40) })
+                          }
+                          placeholder={heroArticleAd.customLabel?.trim() || (en ? 'Sponsored Promo' : 'Info & Promo')}
+                          className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          {en
+                            ? `Slot #${currentSlot.id} HTML / CSS / JS / Clickable Image Code`
+                            : `Kode HTML / CSS / JS / Gambar Klikable Slot #${currentSlot.id}`}
+                        </label>
+                        <div className="flex items-center gap-3">
+                          {currentSlot.html.trim() && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateHeroPromoSlot(safeIdx, { enabled: false, html: '', name: '', label: '' })
+                              }
+                              className="text-[11px] font-medium text-red-600 dark:text-red-400 hover:underline"
+                            >
+                              {en ? 'Clear Slot' : 'Kosongkan Slot'}
+                            </button>
+                          )}
+                          <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                            {currentSlot.html.length}/{MAX_HERO_PROMO_HTML_CHARS}
+                          </span>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={5}
+                        value={currentSlot.html}
+                        onChange={(e) => {
+                          const nextHtml = e.target.value.slice(0, MAX_HERO_PROMO_HTML_CHARS);
+                          updateHeroPromoSlot(safeIdx, {
+                            html: nextHtml,
+                            enabled: !currentSlot.html.trim() && nextHtml.trim() ? true : currentSlot.enabled,
+                          });
+                        }}
+                        placeholder={'<a href="https://..." target="_blank" rel="noopener noreferrer sponsored">\n  <img src="https://.../banner.webp" alt="Promo" />\n</a>'}
+                        className="w-full p-3 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 leading-relaxed"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowHeroPromoPreview((v) => !v)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        <Eye className="w-3.5 h-3.5 ml-accent-text" />
+                        <span>
+                          {showHeroPromoPreview
+                            ? en
+                              ? `Hide Preview (Slot #${currentSlot.id})`
+                              : `Tutup Pratinjau (Slot #${currentSlot.id})`
+                            : en
+                            ? `Live Preview (Slot #${currentSlot.id})`
+                            : `Pratinjau Langsung (Slot #${currentSlot.id})`}
+                        </span>
+                      </button>
+                    </div>
+
+                    {showHeroPromoPreview && (
+                      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-4 text-center">
+                        <p className="text-[10px] uppercase tracking-widest font-semibold text-slate-400 dark:text-slate-500 mb-2">
+                          {currentSlot.label.trim() ||
+                            heroArticleAd.customLabel?.trim() ||
+                            (en ? 'Sponsored Promo' : 'Info & Promo')}
+                        </p>
+                        {currentSlot.html.trim() ? (
+                          <HeroCustomPromoEmbed
+                            html={currentSlot.html}
+                            renderKey={`admin-preview-${currentSlot.id}-${currentSlot.html.length}`}
+                          />
+                        ) : (
+                          <p className="text-xs text-slate-400 py-3">
+                            {en
+                              ? `Slot #${currentSlot.id} is empty. Enter HTML/CSS/JS or click a preset above to preview.`
+                              : `Slot #${currentSlot.id} masih kosong. Isi kode atau klik salah satu contoh di atas untuk pratinjau.`}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
