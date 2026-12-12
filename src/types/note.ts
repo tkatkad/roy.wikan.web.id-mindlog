@@ -249,6 +249,69 @@ export interface AdSenseConfig {
 
 export type ArticleTocLayoutMode = 'sidebar-right' | 'sidebar-left' | 'horizontal';
 
+export type CommentModerationMode = 'strict-pending' | 'auto-clean' | 'frozen';
+export type CommentStatus = 'pending' | 'approved' | 'spam';
+
+export interface CommentsConfig {
+  enabled: boolean;
+  moderationMode: CommentModerationMode;
+  minChars: number;
+  minWords: number;
+  maxChars: number;
+  maxCommentsPerHour: number;
+  strictSeoValueFilter: boolean;
+  blockAllLinksAndContacts: boolean;
+  includeInJsonLd: boolean;
+  requireTurnstile: boolean;
+  turnstileSiteKey: string;
+  customBlockedWords: string;
+  lockedSlugs: string[];
+}
+
+export interface PublicCommentsSettings {
+  enabled: boolean;
+  moderationMode: CommentModerationMode;
+  minChars: number;
+  minWords: number;
+  maxChars: number;
+  requireTurnstile: boolean;
+  turnstileSiteKey: string;
+  turnstileServerConfigured: boolean;
+  isArticleLocked: boolean;
+}
+
+export interface ArticleComment {
+  id: string;
+  articleSlug: string;
+  parentId: string | null;
+  authorName: string;
+  authorRole: 'guest' | 'admin';
+  content: string;
+  isPinned: boolean;
+  createdAt: string;
+}
+
+export interface AdminArticleComment extends ArticleComment {
+  status: CommentStatus;
+  flagReason: string | null;
+  articleTitle?: string;
+}
+
+export interface CommentsListResponse {
+  comments: ArticleComment[];
+  totalCount: number;
+  hasMore: boolean;
+  nextCursor: { createdAt: string; id: string } | null;
+  settings?: PublicCommentsSettings;
+}
+
+export interface PreloadedArticleComments {
+  slug: string;
+  comments: ArticleComment[];
+  totalCount: number;
+  settings: PublicCommentsSettings | null;
+}
+
 export interface DevLogConfig {
   storageMode: StorageMode;
   site: {
@@ -301,6 +364,7 @@ export interface DevLogConfig {
     passwordHash: string;
   };
   adsense: AdSenseConfig;
+  comments?: CommentsConfig;
 }
 
 export interface Note {

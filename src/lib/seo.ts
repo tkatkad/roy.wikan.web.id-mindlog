@@ -544,6 +544,30 @@ export function applyAutoSeo(
       url: `${canonicalUrl}#${item.id}`,
     }));
 
+    const preloadedCommentsState =
+      typeof window !== 'undefined' &&
+      window.__DEVLOG_INITIAL_COMMENTS__ &&
+      window.__DEVLOG_INITIAL_COMMENTS__.slug === note.slug
+        ? window.__DEVLOG_INITIAL_COMMENTS__
+        : null;
+    const includeCommentsLd = config.comments?.includeInJsonLd !== false;
+    const schemaCommentNodes =
+      includeCommentsLd && preloadedCommentsState && Array.isArray(preloadedCommentsState.comments)
+        ? preloadedCommentsState.comments.slice(0, 15).map((c) => ({
+            '@type': 'Comment',
+            author: {
+              '@type': 'Person',
+              name: c.authorName || (en ? 'Reader' : 'Pembaca'),
+            },
+            datePublished: c.createdAt || undefined,
+            text: c.content.slice(0, 600),
+          }))
+        : [];
+    const schemaCommentCount =
+      includeCommentsLd && preloadedCommentsState
+        ? Number(preloadedCommentsState.totalCount || schemaCommentNodes.length || 0)
+        : 0;
+
     const graphNodes: Record<string, unknown>[] = [
       {
         '@type': 'TechArticle',
@@ -567,6 +591,8 @@ export function applyAutoSeo(
         keywords: note.tags.join(', '),
         ...(articleSections.length > 0 ? { articleSection: articleSections } : {}),
         ...(thumb ? { image: thumb } : {}),
+        ...(schemaCommentCount > 0 ? { commentCount: schemaCommentCount } : {}),
+        ...(schemaCommentNodes.length > 0 ? { comment: schemaCommentNodes } : {}),
         isAccessibleForFree: true,
       },
       {

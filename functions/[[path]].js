@@ -512,6 +512,37 @@ function escapeHtmlAttr(val) {
     .replace(/>/g, '&gt;');
 }
 
+function escapeHtmlText(val) {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildArticleSsrCommentsHtml(meta) {
+  if (meta.ogType !== 'article' || meta.kind !== 'note') return '';
+  const list = Array.isArray(meta.initialComments) ? meta.initialComments : [];
+  if (list.length === 0) return '';
+  const en = meta.shortLang === 'en';
+  const total = Number(meta.approvedCommentCount || list.length || 0);
+  const heading = en ? `Reader Discussion (${total})` : `Diskusi Pembaca (${total})`;
+  const itemsHtml = list
+    .slice(0, 15)
+    .map((c) => {
+      const author = escapeHtmlText(c.authorName || (en ? 'Reader' : 'Pembaca'));
+      const roleLabel = c.authorRole === 'admin' ? (en ? ' — Author' : ' — Penulis') : '';
+      const dateStr = c.createdAt ? escapeHtmlText(String(c.createdAt).slice(0, 10)) : '';
+      const content = escapeHtmlText(c.content || '');
+      return `<article itemscope itemtype="https://schema.org/Comment"><header><strong>${author}</strong><span>${roleLabel}</span>${
+        dateStr ? ` <time datetime="${escapeHtmlAttr(c.createdAt)}">${dateStr}</time>` : ''
+      }</header><p itemprop="text">${content}</p></article>`;
+    })
+    .join('\n');
+  return `<section id="ssr-article-comments" aria-label="${escapeHtmlAttr(heading)}"><h2>${escapeHtmlText(heading)}</h2>${itemsHtml}</section>`;
+}
+
 function parseFrontmatterNote(rawText, slugFallback) {
   const normalized = String(rawText || '').replace(/\r\n/g, '\n');
   const match = normalized.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
@@ -824,6 +855,24 @@ function buildEdgeJsonLd(meta) {
     }));
     const en = meta.shortLang === 'en';
 
+    const commentList =
+      meta.includeCommentsInJsonLd !== false && Array.isArray(meta.initialComments)
+        ? meta.initialComments.slice(0, 15).filter((c) => c && c.content)
+        : [];
+    const approvedCommentCount =
+      meta.includeCommentsInJsonLd !== false
+        ? Number(meta.approvedCommentCount ?? commentList.length ?? 0)
+        : 0;
+    const schemaComments = commentList.map((c) => ({
+      '@type': 'Comment',
+      author: {
+        '@type': 'Person',
+        name: String(c.authorName || (en ? 'Reader' : 'Pembaca')),
+      },
+      datePublished: c.createdAt || undefined,
+      text: String(c.content || '').slice(0, 600),
+    }));
+
     const graphNodes = [
       {
         '@type': 'TechArticle',
@@ -850,6 +899,10 @@ function buildEdgeJsonLd(meta) {
         ...(Array.isArray(meta.tags) && meta.tags.length > 0 ? { keywords: meta.tags.join(', ') } : {}),
         ...(articleSections.length > 0 ? { articleSection: articleSections } : {}),
         ...(meta.ogImage ? { image: meta.ogImage } : {}),
+        ...(meta.includeCommentsInJsonLd !== false && approvedCommentCount > 0
+          ? { commentCount: approvedCommentCount }
+          : {}),
+        ...(schemaComments.length > 0 ? { comment: schemaComments } : {}),
         isAccessibleForFree: true,
       },
       {
@@ -1058,6 +1111,23 @@ function rewriteHtmlWithMeta(htmlResponse, meta) {
           meta.initialNotes
         ).replace(/</g, '\\u003c')};</script>`
       : '';
+  const slugMatchForComments = String(meta.canonicalUrl || '').match(/\/note\/([^/?#]+)/);
+  const articleSlugForComments = slugMatchForComments?.[1]
+    ? decodeURIComponent(slugMatchForComments[1]).trim().toLowerCase()
+    : '';
+  const initialCommentsScript =
+    meta.ogType === 'article' &&
+    meta.kind === 'note' &&
+    articleSlugForComments &&
+    (Array.isArray(meta.initialComments) || meta.commentsPublicConfig)
+      ? `<script id="devlog-initial-comments">window.__DEVLOG_INITIAL_COMMENTS__=${JSON.stringify({
+          slug: articleSlugForComments,
+          comments: Array.isArray(meta.initialComments) ? meta.initialComments : [],
+          totalCount: Number(meta.approvedCommentCount || 0),
+          settings: meta.commentsPublicConfig || null,
+        }).replace(/</g, '\\u003c')};</script>`
+      : '';
+  const ssrArticleCommentsHtml = buildArticleSsrCommentsHtml(meta);
 
   return new HTMLRewriter()
     .on('html', {
@@ -1203,6 +1273,9 @@ function rewriteHtmlWithMeta(htmlResponse, meta) {
         if (initialNotesScript) {
           el.append(`\n    ${initialNotesScript}\n`, { html: true });
         }
+        if (initialCommentsScript) {
+          el.append(`\n    ${initialCommentsScript}\n`, { html: true });
+        }
         if (articleTagsHtml) {
           el.append(`\n    ${articleTagsHtml}\n`, { html: true });
         }
@@ -1217,6 +1290,13 @@ function rewriteHtmlWithMeta(htmlResponse, meta) {
             `\n    <meta name="mindlog-ssr-snippets-body" content="${customBodySig}" />\n`,
             { html: true }
           );
+        }
+      },
+    })
+    .on('div#root', {
+      element(el) {
+        if (ssrArticleCommentsHtml) {
+          el.setInnerContent(ssrArticleCommentsHtml, { html: true });
         }
       },
     })

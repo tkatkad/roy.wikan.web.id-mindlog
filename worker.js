@@ -12,11 +12,12 @@
  * ============================================================================
  */
 
-const WORKER_SCRIPT_VERSION = '2026-12-12.auth-hardened-v5';
+const WORKER_SCRIPT_VERSION = '2026-12-12.comments-seo-v6';
 
 const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran gambar Base64 di row D1 (~550 KB)
 const MAX_NOTE_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body JSON
 const MAX_CONFIG_PAYLOAD_BYTES = 256 * 1024; // 256 KB max body untuk config tampilan, 10 slot hero promo, banner rotator & situs
+const MAX_COMMENT_PAYLOAD_BYTES = 16 * 1024; // 16 KB max body komentar pembaca
 const MAX_SMALL_PAYLOAD_BYTES = 4096; // 4 KB max body untuk auth/track
 
 // Pengaturan Anti-Brute-Force Bertingkat (Exact IP + Subnet IPv6 /64 & IPv4 /24 + Global Circuit Breaker)
@@ -66,9 +67,11 @@ const AUTH_POLICY_GLOBAL = {
 };
 const AUTH_GLOBAL_BUCKET_KEY = 'global:auth_all';
 const PUBLIC_TRACK_LIMIT_PER_MIN = 20;
+const COMMENT_FLOOD_ATTEMPTS_PER_MIN = 10;
 
 const isolateAuthGuard = new Map();
 const isolateTrackGuard = new Map();
+const isolateCommentFloodGuard = new Map();
 
 function parseAllowedOrigins(env) {
   const raw = String(env.ALLOWED_ORIGIN || '*').trim();
@@ -646,6 +649,37 @@ async function ensureSiteConfigTable(env) {
   ).run();
 }
 
+let hasEnsuredCommentsTable = false;
+
+async function ensureCommentsTable(env) {
+  if (hasEnsuredCommentsTable) return;
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS comments (
+       id TEXT PRIMARY KEY,
+       article_slug TEXT NOT NULL,
+       parent_id TEXT DEFAULT NULL,
+       author_name TEXT NOT NULL,
+       author_role TEXT NOT NULL DEFAULT 'guest' CHECK (author_role IN ('guest', 'admin')),
+       content TEXT NOT NULL,
+       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'spam')),
+       is_pinned INTEGER NOT NULL DEFAULT 0,
+       flag_reason TEXT DEFAULT NULL,
+       ip_hash TEXT NOT NULL,
+       created_at TEXT NOT NULL
+     )`
+  ).run();
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_comments_public ON comments(article_slug, status, is_pinned DESC, created_at DESC)'
+  ).run();
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_comments_status_time ON comments(status, created_at DESC)'
+  ).run();
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_comments_ip_time ON comments(ip_hash, created_at DESC)'
+  ).run();
+  hasEnsuredCommentsTable = true;
+}
+
 function sanitizeBannerRotatorPayload(raw) {
   if (!raw || typeof raw !== 'object') return undefined;
   const str = (val, maxLen) => String(val ?? '').slice(0, maxLen);
@@ -715,13 +749,90 @@ function sanitizeBannerRotatorPayload(raw) {
   };
 }
 
+const DEFAULT_COMMENTS_CONFIG = {
+  enabled: true,
+  moderationMode: 'strict-pending',
+  minChars: 40,
+  minWords: 6,
+  maxChars: 1200,
+  maxCommentsPerHour: 3,
+  strictSeoValueFilter: true,
+  blockAllLinksAndContacts: true,
+  includeInJsonLd: true,
+  requireTurnstile: true,
+  turnstileSiteKey: '',
+  customBlockedWords: '',
+  lockedSlugs: [],
+};
+
+function sanitizeCommentsConfigPayload(rawComments, existingComments = {}) {
+  const base = {
+    ...DEFAULT_COMMENTS_CONFIG,
+    ...(existingComments && typeof existingComments === 'object' ? existingComments : {}),
+  };
+  const src = rawComments && typeof rawComments === 'object' ? rawComments : {};
+  const clampInt = (val, min, max, fallback) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const out = { ...base };
+  if ('enabled' in src) out.enabled = Boolean(src.enabled);
+  if ('moderationMode' in src) {
+    out.moderationMode =
+      src.moderationMode === 'auto-clean' || src.moderationMode === 'frozen'
+        ? src.moderationMode
+        : 'strict-pending';
+  }
+  if ('minChars' in src) out.minChars = clampInt(src.minChars, 20, 200, 40);
+  if ('minWords' in src) out.minWords = clampInt(src.minWords, 3, 30, 6);
+  if ('maxChars' in src) {
+    out.maxChars = clampInt(src.maxChars, Math.max(out.minChars + 40, 200), 2500, 1200);
+  }
+  if ('maxCommentsPerHour' in src) {
+    out.maxCommentsPerHour = clampInt(src.maxCommentsPerHour, 1, 20, 3);
+  }
+  if ('strictSeoValueFilter' in src) out.strictSeoValueFilter = Boolean(src.strictSeoValueFilter);
+  if ('blockAllLinksAndContacts' in src) {
+    out.blockAllLinksAndContacts = Boolean(src.blockAllLinksAndContacts);
+  }
+  if ('includeInJsonLd' in src) out.includeInJsonLd = Boolean(src.includeInJsonLd);
+  if ('requireTurnstile' in src) out.requireTurnstile = Boolean(src.requireTurnstile);
+  if ('turnstileSiteKey' in src) {
+    const cleanKey = String(src.turnstileSiteKey || '')
+      .trim()
+      .slice(0, 120);
+    out.turnstileSiteKey = /^[a-zA-Z0-9_-]*$/.test(cleanKey) ? cleanKey : '';
+  }
+  if ('customBlockedWords' in src) {
+    out.customBlockedWords = String(src.customBlockedWords || '').slice(0, 2000);
+  }
+  if ('lockedSlugs' in src) {
+    const list = Array.isArray(src.lockedSlugs) ? src.lockedSlugs : [];
+    const unique = [];
+    const seen = new Set();
+    for (const item of list) {
+      const slug = String(item || '').trim().toLowerCase();
+      if (!slug || !isValidSlug(slug) || seen.has(slug)) continue;
+      seen.add(slug);
+      unique.push(slug);
+      if (unique.length >= 200) break;
+    }
+    out.lockedSlugs = unique;
+  }
+  return out;
+}
+
 function sanitizeSiteConfigPayload(raw, existing = {}) {
   const prevSite = existing && typeof existing.site === 'object' && existing.site ? existing.site : {};
   const prevAdsense =
     existing && typeof existing.adsense === 'object' && existing.adsense ? existing.adsense : {};
+  const prevComments =
+    existing && typeof existing.comments === 'object' && existing.comments ? existing.comments : {};
 
   const srcSite = raw && typeof raw.site === 'object' && raw.site ? raw.site : {};
   const srcAdsense = raw && typeof raw.adsense === 'object' && raw.adsense ? raw.adsense : {};
+  const srcComments = raw && typeof raw.comments === 'object' && raw.comments ? raw.comments : {};
 
   const str = (val, maxLen) => String(val ?? '').slice(0, maxLen);
 
@@ -884,7 +995,9 @@ function sanitizeSiteConfigPayload(raw, existing = {}) {
     };
   }
 
-  return { site, adsense };
+  const comments = sanitizeCommentsConfigPayload(srcComments, prevComments);
+
+  return { site, adsense, comments };
 }
 
 function stripLockedForSeoWorker(md) {
@@ -1711,6 +1824,646 @@ async function syncD1CachedFrontpageTextMeta(env) {
     .run();
 }
 
+function isCommentPostFlood(ipHash) {
+  const now = Date.now();
+  const entry = isolateCommentFloodGuard.get(ipHash);
+  if (!entry || now - entry.windowStart > 60_000) {
+    isolateCommentFloodGuard.set(ipHash, { count: 1, windowStart: now });
+    if (isolateCommentFloodGuard.size > 2000) {
+      const oldestKey = isolateCommentFloodGuard.keys().next().value;
+      if (oldestKey) isolateCommentFloodGuard.delete(oldestKey);
+    }
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > COMMENT_FLOOD_ATTEMPTS_PER_MIN;
+}
+
+async function getNormalizedSiteAndCommentsConfig(env) {
+  let site = {};
+  let adsense = {};
+  let rawComments = {};
+  try {
+    await ensureSiteConfigTable(env);
+    const cfgRow = await env.DB.prepare(
+      'SELECT config_json FROM site_config WHERE id = ?1 LIMIT 1'
+    )
+      .bind('default')
+      .first();
+    if (cfgRow && cfgRow.config_json) {
+      const parsed = JSON.parse(cfgRow.config_json);
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.site && typeof parsed.site === 'object') site = parsed.site;
+        if (parsed.adsense && typeof parsed.adsense === 'object') adsense = parsed.adsense;
+        if (parsed.comments && typeof parsed.comments === 'object') rawComments = parsed.comments;
+      }
+    }
+  } catch {
+    // Gunakan fallback bawaan
+  }
+  const comments = sanitizeCommentsConfigPayload(rawComments, DEFAULT_COMMENTS_CONFIG);
+  return { site, adsense, comments };
+}
+
+function extractCommentPublicRow(row) {
+  return {
+    id: String(row.id || ''),
+    articleSlug: String(row.article_slug || ''),
+    parentId: row.parent_id ? String(row.parent_id) : null,
+    authorName: String(row.author_name || 'Pembaca'),
+    authorRole: row.author_role === 'admin' ? 'admin' : 'guest',
+    content: String(row.content || ''),
+    isPinned: Boolean(row.is_pinned),
+    createdAt: String(row.created_at || ''),
+  };
+}
+
+function extractAdminCommentRow(row) {
+  return {
+    ...extractCommentPublicRow(row),
+    status: row.status === 'approved' || row.status === 'spam' ? row.status : 'pending',
+    flagReason: row.flag_reason ? String(row.flag_reason) : null,
+  };
+}
+
+function normalizeCommentScanText(raw) {
+  const base = String(raw || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const lower = base.toLowerCase();
+  const leet = lower
+    .replace(/0/g, 'o')
+    .replace(/1/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/4/g, 'a')
+    .replace(/5/g, 's')
+    .replace(/7/g, 't')
+    .replace(/@/g, 'a')
+    .replace(/\$/g, 's')
+    .replace(/!/g, 'i');
+  const collapsed = leet.replace(/[^a-z0-9]/g, '');
+  return { base, lower, leet, collapsed };
+}
+
+const UNSAFE_ADSENSE_TERMS = [
+  'judol',
+  'judi online',
+  'slotgacor',
+  'slot online',
+  'slot777',
+  'slot88',
+  'gacor',
+  'maxwin',
+  'togel',
+  'sbobet',
+  'pragmaticplay',
+  'scatter hitam',
+  'kakek zeus',
+  'zeus138',
+  'rtp live',
+  'rtpslot',
+  'bo togel',
+  'bandar togel',
+  'bandar bola',
+  'situs slot',
+  'link slot',
+  'agen slot',
+  'depo dana',
+  'kasino online',
+  'poker online',
+  'sabung ayam',
+  'bokep',
+  'porno',
+  'porn',
+  'hentai',
+  'bugil',
+  'ngentot',
+  'memek',
+  'kontol',
+  'colmek',
+  'open bo',
+  'pijat plus',
+  'onlyfans',
+  'obat kuat',
+  'viagra',
+  'cialis',
+  'joki pinjol',
+  'pinjol ilegal',
+  'pesugihan',
+  'bangsat',
+  'bajingan',
+  'goblok',
+  'tolol',
+  'anjing',
+  'fuck',
+  'bitch',
+  'asshole',
+  'whore',
+];
+
+const UNSAFE_EXACT_WORDS = ['judi', 'coli', 'vcs', 'milf', 'asu', 'babi'];
+
+const ZERO_VALUE_FILLER_TOKENS = new Set([
+  'mantap',
+  'mantul',
+  'bagus',
+  'keren',
+  'oke',
+  'ok',
+  'sip',
+  'nice',
+  'good',
+  'great',
+  'thanks',
+  'thank',
+  'you',
+  'thx',
+  'tq',
+  'makasih',
+  'terima',
+  'kasih',
+  'banyak',
+  'info',
+  'infonya',
+  'artikel',
+  'artikelnya',
+  'tulisan',
+  'tulisannya',
+  'sangat',
+  'sekali',
+  'banget',
+  'bermanfaat',
+  'membantu',
+  'berguna',
+  'pertamax',
+  'hadir',
+  'nyimak',
+  'izin',
+  'ijin',
+  'jejak',
+  'gan',
+  'bro',
+  'sis',
+  'min',
+  'kak',
+  'mas',
+  'mbak',
+  'om',
+  'pak',
+  'bu',
+  'bos',
+  'sharing',
+  'share',
+  'keep',
+  'job',
+  'post',
+  'postingan',
+  'postingannya',
+  'recommended',
+  'lanjutkan',
+  'semangat',
+  'sukses',
+  'selalu',
+  'jos',
+  'top',
+  'luar',
+  'biasa',
+  'wkwk',
+  'wkwkwk',
+  'haha',
+  'hahaha',
+  'hehe',
+  'lol',
+]);
+
+const SUBSTANTIVE_REASONING_MARKERS = [
+  'karena',
+  'sebab',
+  'namun',
+  'tetapi',
+  'tapi',
+  'misalnya',
+  'contohnya',
+  'bagaimana',
+  'kenapa',
+  'mengapa',
+  'apakah',
+  'kalau',
+  'jika',
+  'dibanding',
+  'pengalaman',
+  'kendala',
+  'error',
+  'issue',
+  'masalah',
+  'solusi',
+  'menurut',
+  'setuju',
+  'kurang',
+  'lebih',
+  'bedanya',
+  'berbeda',
+  'perlu',
+  'sebaiknya',
+  'coba',
+  'pakai',
+  'gunakan',
+  'kasus',
+  'because',
+  'however',
+  'although',
+  'example',
+  'instead',
+  'versus',
+  'problem',
+  'experience',
+  'question',
+  'wonder',
+  'should',
+];
+
+const WATCHLIST_SOFT_TERMS = [
+  'cek profil',
+  'kunjungi',
+  'diskon',
+  'promo',
+  'order',
+  'hubungi',
+  'followers',
+];
+
+function escapeRegexLiteral(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function scanFieldSecurityAndSeo(rawAuthorName, rawContent, commentsCfg) {
+  const nameScan = normalizeCommentScanText(rawAuthorName);
+  const contentScan = normalizeCommentScanText(rawContent);
+
+  if (nameScan.base.length < 2 || nameScan.base.length > 40) {
+    return { ok: false, status: 400, error: 'Nama pembaca harus berisi 2 hingga 40 karakter.' };
+  }
+  if (!/[a-zA-Z\u00C0-\u024F]/.test(nameScan.base)) {
+    return { ok: false, status: 400, error: 'Nama pembaca harus mengandung huruf yang wajar.' };
+  }
+
+  const combinedRaw = `${nameScan.base}\n${contentScan.base}`;
+  if (
+    /[<>]|&lt;|&gt;|javascript:|data:text\/html|on(?:error|load|click|mouseover)=|\[url|\[link|\[[^\]]+\]\([^)]+\)/i.test(
+      combinedRaw
+    )
+  ) {
+    return {
+      ok: false,
+      status: 422,
+      error: 'Komentar mengandung tag HTML, skrip, atau tautan terformat yang tidak diizinkan.',
+    };
+  }
+
+  if (commentsCfg.blockAllLinksAndContacts !== false) {
+    const obfuscatedLinkPattern =
+      /(?:https?:\/\/|ftp:\/\/|www\.|\bt\.me\/|\bwa\.me\/|\bbit\.ly\/|\bs\.id\/|\btinyurl\.com|\blinktr\.ee\/|\b[a-z0-9-]{2,}\s*(?:\.|\[dot\]|\(dot\)|\{dot\}|\s+dot\s+|\s+titik\s+)\s*(?:com|id|co\.id|web\.id|my\.id|net|org|xyz|online|site|shop|top|icu|biz|info|vip|cc|me|co|io|app|dev|gg|ly|click|link|club|fun|win|bet|store|live|pro|tech|cloud)\b)/i;
+    if (obfuscatedLinkPattern.test(`${nameScan.lower} ${contentScan.lower}`)) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Demi menjaga kualitas diskusi dan keamanan SEO, tautan atau domain tidak diizinkan.',
+      };
+    }
+
+    const digitsOnly = combinedRaw.replace(/[\s().\-_/]/g, '');
+    if (/(?:\+62|628|08)\d{7,12}/.test(digitsOnly) || /\bwa\s*[:\-]?\s*0?8\d{5,}/i.test(combinedRaw)) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Nomor kontak/WhatsApp atau informasi promosi tidak diizinkan di kolom komentar.',
+      };
+    }
+  }
+
+  // Layer B: AdSense Brand Safety + Kata Terlarang Kustom
+  const scanTargets = [
+    `${nameScan.lower} ${contentScan.lower}`,
+    `${nameScan.leet} ${contentScan.leet}`,
+  ];
+  const collapsedTarget = `${nameScan.collapsed}${contentScan.collapsed}`;
+
+  for (const term of UNSAFE_ADSENSE_TERMS) {
+    const compact = term.replace(/\s+/g, '');
+    if (
+      scanTargets.some((t) => new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(term)}(?:$|[^a-z0-9])`, 'i').test(t)) ||
+      (compact.length >= 5 && collapsedTarget.includes(compact))
+    ) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Komentar ditolak otomatis karena melanggar pedoman keamanan konten & AdSense.',
+      };
+    }
+  }
+
+  for (const w of UNSAFE_EXACT_WORDS) {
+    const rx = new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(w)}(?:$|[^a-z0-9])`, 'i');
+    if (scanTargets.some((t) => rx.test(t))) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Komentar ditolak otomatis karena mengandung bahasa atau topik yang tidak diizinkan.',
+      };
+    }
+  }
+
+  if (commentsCfg.customBlockedWords) {
+    const customList = String(commentsCfg.customBlockedWords)
+      .split(/[,\n]+/)
+      .map((w) => w.trim().toLowerCase())
+      .filter((w) => w.length >= 2);
+    for (const kw of customList) {
+      const rx = new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(kw)}(?:$|[^a-z0-9])`, 'i');
+      if (scanTargets.some((t) => rx.test(t))) {
+        return {
+          ok: false,
+          status: 422,
+          error: 'Komentar mengandung kata yang dibatasi oleh pengelola situs.',
+        };
+      }
+    }
+  }
+
+  // Layer C: Panjang & SEO Value Gate
+  const contentLen = contentScan.base.length;
+  if (contentLen < commentsCfg.minChars) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Komentar terlalu singkat (${contentLen}/${commentsCfg.minChars} karakter minimal) agar diskusi bernilai bagi pembaca.`,
+    };
+  }
+  if (contentLen > commentsCfg.maxChars) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Komentar terlalu panjang (maksimal ${commentsCfg.maxChars} karakter).`,
+    };
+  }
+
+  const words = contentScan.base
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, ''))
+    .filter(Boolean);
+
+  if (words.length < commentsCfg.minWords) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Tuliskan minimal ${commentsCfg.minWords} kata yang jelas dan relevan dengan topik artikel.`,
+    };
+  }
+
+  if (commentsCfg.strictSeoValueFilter !== false) {
+    if (/(.)\1{4,}/i.test(contentScan.base)) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Hindari pengulangan karakter berlebih agar komentar tetap rapi dan mudah dibaca.',
+      };
+    }
+
+    const nonWsLen = contentScan.base.replace(/\s+/g, '').length || 1;
+    const alphaMatches = contentScan.base.match(/[a-zA-Z]/g) || [];
+    if (alphaMatches.length / nonWsLen < 0.58) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Gunakan kalimat teks yang jelas tanpa dominasi simbol atau angka acak.',
+      };
+    }
+
+    const upperCount = (contentScan.base.match(/[A-Z]/g) || []).length;
+    if (alphaMatches.length > 14 && upperCount / alphaMatches.length > 0.55) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Hindari penulisan huruf kapital berlebihan pada komentar.',
+      };
+    }
+
+    const lowerWords = words.map((w) => w.toLowerCase()).filter(Boolean);
+    const uniqueRatio = new Set(lowerWords).size / Math.max(1, lowerWords.length);
+    if (lowerWords.length >= 6 && uniqueRatio < 0.45) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Komentar terdeteksi mengulang kata yang sama dan belum menambah nilai diskusi.',
+      };
+    }
+
+    // Deteksi acak keyboard / gibberish (konsonan beruntun >= 8 tanpa vokal)
+    if (/[bcdfghjklmnpqrstvwxyz]{8,}/i.test(contentScan.base)) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Komentar terdeteksi tidak membentuk kata yang terbaca.',
+      };
+    }
+
+    // Tolak komentar pujian generik kosong yang tidak menambah nilai SEO on-page
+    const hasQuestion = contentScan.base.includes('?');
+    const hasReasoning = SUBSTANTIVE_REASONING_MARKERS.some((m) =>
+      lowerWords.includes(m)
+    );
+    const fillerCount = lowerWords.filter((w) => ZERO_VALUE_FILLER_TOKENS.has(w)).length;
+    const fillerRatio = fillerCount / Math.max(1, lowerWords.length);
+    if (!hasQuestion && !hasReasoning && lowerWords.length < 14 && fillerRatio >= 0.7) {
+      return {
+        ok: false,
+        status: 422,
+        error:
+          'Komentar masih terlalu umum. Tambahkan pertanyaan spesifik, pengalaman, atau tanggapan teknis agar diskusi bernilai bagi pembaca.',
+      };
+    }
+  }
+
+  let flagReason = null;
+  for (const soft of WATCHLIST_SOFT_TERMS) {
+    if (new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(soft)}(?:$|[^a-z0-9])`, 'i').test(contentScan.lower)) {
+      flagReason = `watchlist:${soft}`;
+      break;
+    }
+  }
+
+  return {
+    ok: true,
+    cleanAuthorName: nameScan.base,
+    cleanContent: contentScan.base,
+    normalizedFingerprint: contentScan.collapsed,
+    flagReason,
+  };
+}
+
+function collectAllowedTurnstileHostnames(request, env, site = {}) {
+  const allowed = new Set(['example.com', 'localhost', '127.0.0.1']);
+  const addHostFromUrl = (raw) => {
+    const val = String(raw || '').trim();
+    if (!val || val === '*') return;
+    try {
+      const u = new URL(val.startsWith('http') ? val : `https://${val}`);
+      if (u.hostname) allowed.add(u.hostname.toLowerCase());
+    } catch {
+      // ignore
+    }
+  };
+  addHostFromUrl(site.baseUrl);
+  addHostFromUrl(env.SITE_BASE_URL);
+  for (const origin of parseAllowedOrigins(env)) {
+    addHostFromUrl(origin);
+  }
+  addHostFromUrl(request.headers.get('Origin'));
+  return allowed;
+}
+
+async function verifyCommentTurnstile(token, request, env, rawIp, site = {}) {
+  const turnstileSecret = String(env.TURNSTILE_SECRET_KEY || '').trim();
+  if (!turnstileSecret) return { ok: true };
+  if (!token) {
+    return {
+      ok: false,
+      error: 'Selesaikan verifikasi keamanan Turnstile terlebih dahulu.',
+    };
+  }
+  try {
+    const form = new URLSearchParams();
+    form.set('secret', turnstileSecret);
+    form.set('response', token);
+    if (rawIp && rawIp !== 'local-dev') {
+      form.set('remoteip', rawIp);
+    }
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!data || !data.success) {
+      return {
+        ok: false,
+        error: 'Token verifikasi Turnstile tidak valid atau sudah kedaluwarsa.',
+      };
+    }
+    if (data.hostname) {
+      const allowedHosts = collectAllowedTurnstileHostnames(request, env, site);
+      const tokenHost = String(data.hostname).trim().toLowerCase();
+      if (
+        allowedHosts.size > 3 &&
+        !allowedHosts.has(tokenHost) &&
+        !tokenHost.endsWith('.pages.dev') &&
+        !tokenHost.endsWith('.workers.dev')
+      ) {
+        return {
+          ok: false,
+          error: 'Hostname verifikasi Turnstile tidak cocok dengan domain situs.',
+        };
+      }
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Gagal menghubungi layanan verifikasi Turnstile.',
+    };
+  }
+}
+
+async function fetchPublicThreadComments(env, slug, limit = 15, cursorCreatedAt = '', cursorId = '') {
+  await ensureCommentsTable(env);
+
+  const countRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM comments WHERE article_slug = ?1 AND status = 'approved'"
+  )
+    .bind(slug)
+    .first();
+  const totalCount = Number(countRow?.total || 0);
+
+  let rootStmt;
+  if (cursorCreatedAt && cursorId) {
+    rootStmt = env.DB.prepare(
+      `SELECT id, article_slug, parent_id, author_name, author_role, content, is_pinned, created_at
+       FROM comments
+       WHERE article_slug = ?1 AND status = 'approved' AND parent_id IS NULL
+         AND (created_at < ?2 OR (created_at = ?2 AND id < ?3))
+       ORDER BY is_pinned DESC, created_at DESC, id DESC
+       LIMIT ?4`
+    ).bind(slug, cursorCreatedAt, cursorId, limit + 1);
+  } else {
+    rootStmt = env.DB.prepare(
+      `SELECT id, article_slug, parent_id, author_name, author_role, content, is_pinned, created_at
+       FROM comments
+       WHERE article_slug = ?1 AND status = 'approved' AND parent_id IS NULL
+       ORDER BY is_pinned DESC, created_at DESC, id DESC
+       LIMIT ?2`
+    ).bind(slug, limit + 1);
+  }
+
+  const { results: rawRoots } = await rootStmt.all();
+  const rootRows = rawRoots || [];
+  const hasMore = rootRows.length > limit;
+  const pageRoots = rootRows.slice(0, limit).map(extractCommentPublicRow);
+
+  let replies = [];
+  if (pageRoots.length > 0) {
+    const rootIds = pageRoots.map((c) => c.id);
+    const placeholders = rootIds.map((_, idx) => `?${idx + 2}`).join(', ');
+    const { results: rawReplies } = await env.DB.prepare(
+      `SELECT id, article_slug, parent_id, author_name, author_role, content, is_pinned, created_at
+       FROM comments
+       WHERE article_slug = ?1 AND status = 'approved' AND parent_id IN (${placeholders})
+       ORDER BY created_at ASC, id ASC`
+    )
+      .bind(slug, ...rootIds)
+      .all();
+    replies = (rawReplies || []).map(extractCommentPublicRow);
+  }
+
+  const lastRoot = pageRoots[pageRoots.length - 1];
+  const nextCursor =
+    hasMore && lastRoot ? { createdAt: lastRoot.createdAt, id: lastRoot.id } : null;
+
+  return {
+    comments: [...pageRoots, ...replies],
+    totalCount,
+    hasMore,
+    nextCursor,
+  };
+}
+
+async function purgeArticleCommentCaches(request, env, slug, site = {}) {
+  try {
+    if (typeof caches === 'undefined' || !caches.default) return;
+    const reqUrl = new URL(request.url);
+    const workerOrigin = reqUrl.origin;
+    const encodedSlug = encodeURIComponent(slug);
+    const targets = [
+      `${workerOrigin}/api/comments?slug=${encodedSlug}&limit=15`,
+      `${workerOrigin}/api/comments?slug=${encodedSlug}`,
+    ];
+    const baseOrigins = new Set([workerOrigin]);
+    const configuredBase = String(site.baseUrl || env.SITE_BASE_URL || '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (configuredBase) baseOrigins.add(configuredBase);
+    for (const orig of baseOrigins) {
+      targets.push(
+        `${workerOrigin}/api/seo-meta?path=${encodeURIComponent(`/note/${slug}`)}&origin=${encodeURIComponent(orig)}`
+      );
+    }
+    await Promise.allSettled(targets.map((t) => caches.default.delete(new Request(t))));
+  } catch {
+    // Abaikan error cache API
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -1736,7 +2489,7 @@ export default {
           ok: true,
           mode: 'cloudflare-d1',
           version: WORKER_SCRIPT_VERSION,
-          endpoints: ['notes', 'images', 'config', 'seo-meta', 'stats', 'sitemap'],
+          endpoints: ['notes', 'images', 'config', 'seo-meta', 'comments', 'stats', 'sitemap'],
         },
         200,
         request,
@@ -1966,6 +2719,7 @@ export default {
       }
 
       await syncD1CachedFrontpageTextMeta(env).catch(() => {});
+      await purgeArticleCommentCaches(request, env, slug, {}).catch(() => {});
 
       const saved = await env.DB.prepare('SELECT * FROM notes WHERE slug = ?1 LIMIT 1')
         .bind(slug)
@@ -1989,10 +2743,16 @@ export default {
         .bind(slug)
         .first();
       await env.DB.prepare('DELETE FROM notes WHERE slug = ?1').bind(slug).run();
+      await ensureCommentsTable(env).catch(() => {});
+      await env.DB.prepare('DELETE FROM comments WHERE article_slug = ?1')
+        .bind(slug)
+        .run()
+        .catch(() => {});
       if (existingNote?.cover_image) {
         await cleanupUnusedD1Image(env, existingNote.cover_image, slug).catch(() => {});
       }
       await syncD1CachedFrontpageTextMeta(env).catch(() => {});
+      await purgeArticleCommentCaches(request, env, slug, {}).catch(() => {});
       return jsonResponse({ ok: true }, 200, request, env);
     }
 
@@ -2421,6 +3181,31 @@ export default {
         );
         const articleImage = articleImgMeta.normalizedUrl || rawArticleImage;
 
+        let commentsCfg = { ...DEFAULT_COMMENTS_CONFIG };
+        try {
+          const cfgMeta = await getNormalizedSiteAndCommentsConfig(env);
+          commentsCfg = cfgMeta.comments;
+        } catch {
+          // Gunakan default
+        }
+
+        const isArticleLocked = Array.isArray(commentsCfg.lockedSlugs)
+          ? commentsCfg.lockedSlugs.includes(note.slug)
+          : false;
+
+        let initialComments = [];
+        let approvedCommentCount = 0;
+        if (commentsCfg.enabled !== false) {
+          try {
+            const thread = await fetchPublicThreadComments(env, note.slug, 15);
+            initialComments = thread.comments;
+            approvedCommentCount = thread.totalCount;
+          } catch {
+            initialComments = [];
+            approvedCommentCount = 0;
+          }
+        }
+
         return jsonResponse(
           {
             found: true,
@@ -2446,6 +3231,20 @@ export default {
             tocItems: extractPublicTocItemsForSeoWorker(note.contentMd),
             locale,
             shortLang,
+            initialComments,
+            approvedCommentCount,
+            includeCommentsInJsonLd: commentsCfg.includeInJsonLd !== false,
+            commentsPublicConfig: {
+              enabled: commentsCfg.enabled !== false,
+              moderationMode: commentsCfg.moderationMode,
+              minChars: commentsCfg.minChars,
+              minWords: commentsCfg.minWords,
+              maxChars: commentsCfg.maxChars,
+              requireTurnstile: commentsCfg.requireTurnstile !== false,
+              turnstileSiteKey: commentsCfg.turnstileSiteKey || '',
+              turnstileServerConfigured: Boolean(String(env.TURNSTILE_SECRET_KEY || '').trim()),
+              isArticleLocked,
+            },
             ...(customSnippetsForPage ? { customSnippets: customSnippetsForPage } : {}),
           },
           200,
@@ -2669,6 +3468,586 @@ export default {
         status: 200,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
+    }
+
+    // 14. Komentar Pembaca (Publik: GET ber-cache & POST dengan SEO Value Gate + Turnstile)
+    if (path === '/api/comments' && request.method === 'GET') {
+      const slug = String(url.searchParams.get('slug') || '')
+        .trim()
+        .toLowerCase();
+      if (!slug || !isValidSlug(slug)) {
+        return jsonResponse({ error: 'Slug artikel tidak valid.' }, 400, request, env);
+      }
+
+      const rawLimit = Number(url.searchParams.get('limit') || 15);
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(30, Math.round(rawLimit))) : 15;
+      const cursorCreatedAt = String(url.searchParams.get('cursorCreatedAt') || '').trim();
+      const cursorId = String(url.searchParams.get('cursorId') || '').trim();
+      const bypassCache = url.searchParams.get('fresh') === '1';
+
+      const cacheUrl = `${url.origin}/api/comments?slug=${encodeURIComponent(slug)}&limit=${limit}${
+        cursorCreatedAt ? `&cursorCreatedAt=${encodeURIComponent(cursorCreatedAt)}` : ''
+      }${cursorId ? `&cursorId=${encodeURIComponent(cursorId)}` : ''}`;
+
+      if (!bypassCache && typeof caches !== 'undefined' && caches.default) {
+        try {
+          const cached = await caches.default.match(new Request(cacheUrl));
+          if (cached) {
+            const headers = new Headers(cached.headers);
+            for (const [k, v] of Object.entries(corsHeaders(request, env))) {
+              headers.set(k, v);
+            }
+            return new Response(cached.body, { status: cached.status, headers });
+          }
+        } catch {
+          // Lanjut ambil langsung dari D1
+        }
+      }
+
+      const { comments: commentsCfg } = await getNormalizedSiteAndCommentsConfig(env);
+      const isArticleLocked = Array.isArray(commentsCfg.lockedSlugs)
+        ? commentsCfg.lockedSlugs.includes(slug)
+        : false;
+
+      const publicSettings = {
+        enabled: commentsCfg.enabled !== false,
+        moderationMode: commentsCfg.moderationMode,
+        minChars: commentsCfg.minChars,
+        minWords: commentsCfg.minWords,
+        maxChars: commentsCfg.maxChars,
+        requireTurnstile: commentsCfg.requireTurnstile !== false,
+        turnstileSiteKey: commentsCfg.turnstileSiteKey || '',
+        turnstileServerConfigured: Boolean(String(env.TURNSTILE_SECRET_KEY || '').trim()),
+        isArticleLocked,
+      };
+
+      if (commentsCfg.enabled === false) {
+        return jsonResponse(
+          {
+            comments: [],
+            totalCount: 0,
+            hasMore: false,
+            nextCursor: null,
+            settings: publicSettings,
+          },
+          200,
+          request,
+          env,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      const thread = await fetchPublicThreadComments(env, slug, limit, cursorCreatedAt, cursorId);
+      const response = jsonResponse(
+        {
+          ...thread,
+          settings: publicSettings,
+        },
+        200,
+        request,
+        env,
+        {
+          'Cache-Control': bypassCache
+            ? 'no-store'
+            : 'public, max-age=30, stale-while-revalidate=120',
+        }
+      );
+
+      if (!bypassCache && typeof caches !== 'undefined' && caches.default) {
+        try {
+          await caches.default.put(new Request(cacheUrl), response.clone());
+        } catch {
+          // Abaikan bila Cache API tidak tersedia di lingkungan lokal
+        }
+      }
+
+      return response;
+    }
+
+    if (path === '/api/comments' && request.method === 'POST') {
+      const rlCtx = await getRateLimitContext(request, env);
+      if (isCommentPostFlood(rlCtx.ipHash)) {
+        return jsonResponse(
+          { error: 'Terlalu banyak permintaan komentar dari jaringan Anda. Coba lagi sebentar.' },
+          429,
+          request,
+          env,
+          { 'Retry-After': '60', 'Cache-Control': 'no-store' }
+        );
+      }
+
+      let body;
+      try {
+        body = await readJsonWithLimit(request, MAX_COMMENT_PAYLOAD_BYTES);
+      } catch (err) {
+        if (err && err.message === 'PAYLOAD_TOO_LARGE') {
+          return jsonResponse({ error: 'Ukuran komentar terlalu besar.' }, 413, request, env);
+        }
+        return jsonResponse({ error: 'Format data komentar tidak valid.' }, 400, request, env);
+      }
+
+      // Honeypot tersembunyi untuk bot primitif
+      if (String(body?.website || '').trim()) {
+        return jsonResponse({ error: 'Permintaan tidak valid.' }, 400, request, env);
+      }
+
+      const { site, comments: commentsCfg } = await getNormalizedSiteAndCommentsConfig(env);
+      if (commentsCfg.enabled === false) {
+        return jsonResponse(
+          { error: 'Fitur komentar sedang dinonaktifkan oleh pengelola situs.' },
+          403,
+          request,
+          env
+        );
+      }
+      if (commentsCfg.moderationMode === 'frozen') {
+        return jsonResponse(
+          { error: 'Kolom komentar sedang dalam mode baca-saja sementara.' },
+          403,
+          request,
+          env
+        );
+      }
+
+      const slug = String(body?.articleSlug || '')
+        .trim()
+        .toLowerCase();
+      if (!slug || !isValidSlug(slug)) {
+        return jsonResponse({ error: 'Artikel tujuan komentar tidak valid.' }, 400, request, env);
+      }
+      if (Array.isArray(commentsCfg.lockedSlugs) && commentsCfg.lockedSlugs.includes(slug)) {
+        return jsonResponse(
+          { error: 'Komentar untuk artikel ini telah ditutup oleh pengelola.' },
+          403,
+          request,
+          env
+        );
+      }
+
+      const noteRow = await env.DB.prepare(
+        "SELECT slug, status FROM notes WHERE slug = ?1 AND status = 'published' LIMIT 1"
+      )
+        .bind(slug)
+        .first();
+      if (!noteRow) {
+        return jsonResponse(
+          { error: 'Artikel tidak ditemukan atau belum dipublikasikan.' },
+          404,
+          request,
+          env
+        );
+      }
+
+      await ensureCommentsTable(env);
+
+      let parentId = body?.parentId ? String(body.parentId).trim() : null;
+      if (parentId) {
+        const parentRow = await env.DB.prepare(
+          "SELECT id, parent_id, status FROM comments WHERE id = ?1 AND article_slug = ?2 AND status = 'approved' LIMIT 1"
+        )
+          .bind(parentId, slug)
+          .first();
+        if (!parentRow) {
+          return jsonResponse(
+            { error: 'Komentar yang ingin dibalas sudah tidak tersedia.' },
+            404,
+            request,
+            env
+          );
+        }
+        // Pertahankan 1 tingkat balasan agar struktur DOM & mobile tetap rapi
+        if (parentRow.parent_id) {
+          parentId = String(parentRow.parent_id);
+        }
+      }
+
+      // Layer 1–3: Evaluasi kualitas SEO, anti-link, & keamanan AdSense sebelum verifikasi/simpan
+      const scan = scanFieldSecurityAndSeo(body?.authorName, body?.content, commentsCfg);
+      if (!scan.ok) {
+        return jsonResponse({ error: scan.error }, scan.status || 422, request, env, {
+          'Cache-Control': 'no-store',
+        });
+      }
+
+      // Verifikasi Cloudflare Turnstile bila secret terpasang pada Worker
+      const turnstileToken = String(
+        body?.turnstileToken || request.headers.get('X-Turnstile-Token') || ''
+      ).trim();
+      const tsResult = await verifyCommentTurnstile(
+        turnstileToken,
+        request,
+        env,
+        rlCtx.rawIp,
+        site
+      );
+      if (!tsResult.ok) {
+        return jsonResponse({ error: tsResult.error }, 403, request, env, {
+          'Cache-Control': 'no-store',
+        });
+      }
+
+      // Layer 4a: Rate limit D1 per ip_hash (cooldown 30 detik & batas per jam)
+      const oneHourAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      const latestByIp = await env.DB.prepare(
+        'SELECT created_at FROM comments WHERE ip_hash = ?1 ORDER BY created_at DESC LIMIT 1'
+      )
+        .bind(rlCtx.ipHash)
+        .first();
+      if (latestByIp?.created_at) {
+        const elapsedMs = Date.now() - Date.parse(latestByIp.created_at);
+        if (Number.isFinite(elapsedMs) && elapsedMs < 30_000) {
+          const waitSec = Math.max(1, Math.ceil((30_000 - elapsedMs) / 1000));
+          return jsonResponse(
+            { error: `Harap tunggu ${waitSec} detik sebelum mengirim komentar berikutnya.` },
+            429,
+            request,
+            env,
+            { 'Retry-After': String(waitSec), 'Cache-Control': 'no-store' }
+          );
+        }
+      }
+
+      const hourCountRow = await env.DB.prepare(
+        'SELECT COUNT(*) AS total FROM comments WHERE ip_hash = ?1 AND created_at >= ?2'
+      )
+        .bind(rlCtx.ipHash, oneHourAgoIso)
+        .first();
+      if (Number(hourCountRow?.total || 0) >= commentsCfg.maxCommentsPerHour) {
+        return jsonResponse(
+          {
+            error: `Batas maksimal ${commentsCfg.maxCommentsPerHour} komentar per jam telah tercapai. Silakan coba lagi nanti.`,
+          },
+          429,
+          request,
+          env,
+          { 'Retry-After': '1800', 'Cache-Control': 'no-store' }
+        );
+      }
+
+      // Layer 4b: Tolak komentar duplikat pada artikel yang sama
+      const { results: recentRows } = await env.DB.prepare(
+        'SELECT content FROM comments WHERE article_slug = ?1 ORDER BY created_at DESC LIMIT 100'
+      )
+        .bind(slug)
+        .all();
+      const isDuplicate = (recentRows || []).some(
+        (r) => normalizeCommentScanText(r.content).collapsed === scan.normalizedFingerprint
+      );
+      if (isDuplicate) {
+        return jsonResponse(
+          { error: 'Komentar serupa sudah pernah dikirim pada artikel ini.' },
+          409,
+          request,
+          env,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      const finalStatus =
+        commentsCfg.moderationMode === 'auto-clean' && !scan.flagReason ? 'approved' : 'pending';
+      const id = `cmt-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+      const nowIso = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT INTO comments (
+           id, article_slug, parent_id, author_name, author_role,
+           content, status, is_pinned, flag_reason, ip_hash, created_at
+         ) VALUES (?1, ?2, ?3, ?4, 'guest', ?5, ?6, 0, ?7, ?8, ?9)`
+      )
+        .bind(
+          id,
+          slug,
+          parentId,
+          scan.cleanAuthorName,
+          scan.cleanContent,
+          finalStatus,
+          scan.flagReason,
+          rlCtx.ipHash,
+          nowIso
+        )
+        .run();
+
+      if (finalStatus === 'approved') {
+        await purgeArticleCommentCaches(request, env, slug, site);
+      }
+
+      const publicComment =
+        finalStatus === 'approved'
+          ? {
+              id,
+              articleSlug: slug,
+              parentId,
+              authorName: scan.cleanAuthorName,
+              authorRole: 'guest',
+              content: scan.cleanContent,
+              isPinned: false,
+              createdAt: nowIso,
+            }
+          : null;
+
+      return jsonResponse(
+        {
+          ok: true,
+          status: finalStatus,
+          message:
+            finalStatus === 'approved'
+              ? 'Terima kasih! Komentar Anda langsung terbit.'
+              : 'Terima kasih! Komentar Anda masuk antrean moderasi dan akan tampil setelah ditinjau.',
+          comment: publicComment,
+        },
+        201,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    // 15. Endpoint Moderasi Komentar (Editor Room Only)
+    if (path === '/api/admin/comments' && request.method === 'GET') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
+      }
+
+      await ensureCommentsTable(env);
+
+      const statusFilter = String(url.searchParams.get('status') || 'pending').trim().toLowerCase();
+      const slugFilter = String(url.searchParams.get('slug') || '')
+        .trim()
+        .toLowerCase();
+      const qFilter = String(url.searchParams.get('q') || '')
+        .trim()
+        .toLowerCase();
+      const rawLimit = Number(url.searchParams.get('limit') || 50);
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.round(rawLimit))) : 50;
+
+      const countsRow = await env.DB.prepare(
+        `SELECT
+           SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
+           SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved_count,
+           SUM(CASE WHEN status = 'spam' THEN 1 ELSE 0 END) AS spam_count,
+           COUNT(*) AS total_count
+         FROM comments`
+      ).first();
+
+      const whereClauses = [];
+      const binds = [];
+
+      if (statusFilter === 'pending' || statusFilter === 'approved' || statusFilter === 'spam') {
+        binds.push(statusFilter);
+        whereClauses.push(`c.status = ?${binds.length}`);
+      }
+      if (slugFilter && isValidSlug(slugFilter)) {
+        binds.push(slugFilter);
+        whereClauses.push(`c.article_slug = ?${binds.length}`);
+      }
+      if (qFilter) {
+        const likeVal = `%${qFilter}%`;
+        binds.push(likeVal, likeVal, likeVal);
+        const idx1 = binds.length - 2;
+        const idx2 = binds.length - 1;
+        const idx3 = binds.length;
+        whereClauses.push(
+          `(LOWER(c.author_name) LIKE ?${idx1} OR LOWER(c.content) LIKE ?${idx2} OR LOWER(c.article_slug) LIKE ?${idx3})`
+        );
+      }
+
+      const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+      binds.push(limit);
+      const limitPlaceholder = `?${binds.length}`;
+
+      const sql = `
+        SELECT c.id, c.article_slug, c.parent_id, c.author_name, c.author_role,
+               c.content, c.status, c.is_pinned, c.flag_reason, c.created_at,
+               n.title AS article_title
+        FROM comments c
+        LEFT JOIN notes n ON n.slug = c.article_slug
+        ${whereSql}
+        ORDER BY c.is_pinned DESC, c.created_at DESC
+        LIMIT ${limitPlaceholder}
+      `;
+
+      const { results } = await env.DB.prepare(sql)
+        .bind(...binds)
+        .all();
+
+      const items = (results || []).map((row) => ({
+        ...extractAdminCommentRow(row),
+        articleTitle: row.article_title ? String(row.article_title) : row.article_slug,
+      }));
+
+      return jsonResponse(
+        {
+          items,
+          counts: {
+            pending: Number(countsRow?.pending_count || 0),
+            approved: Number(countsRow?.approved_count || 0),
+            spam: Number(countsRow?.spam_count || 0),
+            total: Number(countsRow?.total_count || 0),
+          },
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (path === '/api/admin/comments/action' && request.method === 'POST') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
+      }
+
+      let body;
+      try {
+        body = await readJsonWithLimit(request, MAX_SMALL_PAYLOAD_BYTES);
+      } catch {
+        return jsonResponse({ error: 'Format payload moderasi tidak valid.' }, 400, request, env);
+      }
+
+      await ensureCommentsTable(env);
+      const action = String(body?.action || '').trim();
+      const id = String(body?.id || '').trim();
+      const { site } = await getNormalizedSiteAndCommentsConfig(env);
+
+      if (action === 'purge-spam') {
+        const cutoffIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+        const delRes = await env.DB.prepare(
+          "DELETE FROM comments WHERE status = 'spam' AND created_at < ?1"
+        )
+          .bind(cutoffIso)
+          .run();
+        return jsonResponse(
+          { ok: true, deleted: Number(delRes?.meta?.changes || 0) },
+          200,
+          request,
+          env,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      if (!id) {
+        return jsonResponse({ error: 'ID komentar wajib diisi.' }, 400, request, env);
+      }
+
+      const existing = await env.DB.prepare(
+        'SELECT id, article_slug, status FROM comments WHERE id = ?1 LIMIT 1'
+      )
+        .bind(id)
+        .first();
+      if (!existing) {
+        return jsonResponse({ error: 'Komentar tidak ditemukan.' }, 404, request, env);
+      }
+
+      if (action === 'approve') {
+        await env.DB.prepare(
+          "UPDATE comments SET status = 'approved', flag_reason = NULL WHERE id = ?1"
+        )
+          .bind(id)
+          .run();
+      } else if (action === 'spam') {
+        await env.DB.prepare("UPDATE comments SET status = 'spam', is_pinned = 0 WHERE id = ?1")
+          .bind(id)
+          .run();
+      } else if (action === 'pin') {
+        await env.DB.prepare(
+          "UPDATE comments SET is_pinned = 1, status = 'approved' WHERE id = ?1"
+        )
+          .bind(id)
+          .run();
+      } else if (action === 'unpin') {
+        await env.DB.prepare('UPDATE comments SET is_pinned = 0 WHERE id = ?1').bind(id).run();
+      } else if (action === 'delete') {
+        await env.DB.prepare('DELETE FROM comments WHERE id = ?1 OR parent_id = ?1')
+          .bind(id)
+          .run();
+      } else {
+        return jsonResponse({ error: 'Aksi moderasi tidak dikenali.' }, 400, request, env);
+      }
+
+      await purgeArticleCommentCaches(request, env, existing.article_slug, site);
+      return jsonResponse({ ok: true }, 200, request, env, { 'Cache-Control': 'no-store' });
+    }
+
+    if (path === '/api/admin/comments/reply' && request.method === 'POST') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
+      }
+
+      let body;
+      try {
+        body = await readJsonWithLimit(request, MAX_COMMENT_PAYLOAD_BYTES);
+      } catch {
+        return jsonResponse({ error: 'Format balasan admin tidak valid.' }, 400, request, env);
+      }
+
+      await ensureCommentsTable(env);
+
+      const parentId = String(body?.parentId || '').trim();
+      const content = String(body?.content || '').trim();
+      if (!parentId || content.length < 2 || content.length > 2500) {
+        return jsonResponse(
+          { error: 'Balasan admin harus berisi 2 hingga 2500 karakter.' },
+          400,
+          request,
+          env
+        );
+      }
+
+      const parentRow = await env.DB.prepare(
+        'SELECT id, article_slug, parent_id FROM comments WHERE id = ?1 LIMIT 1'
+      )
+        .bind(parentId)
+        .first();
+      if (!parentRow) {
+        return jsonResponse({ error: 'Komentar induk tidak ditemukan.' }, 404, request, env);
+      }
+
+      const targetParentId = parentRow.parent_id ? String(parentRow.parent_id) : String(parentRow.id);
+      const { site } = await getNormalizedSiteAndCommentsConfig(env);
+      const adminAuthorName =
+        String(body?.authorName || site.author || site.title || 'Penulis').trim().slice(0, 60) ||
+        'Penulis';
+
+      // Setujui otomatis komentar induk bila dibalas oleh Admin
+      await env.DB.prepare("UPDATE comments SET status = 'approved' WHERE id = ?1")
+        .bind(targetParentId)
+        .run();
+
+      const replyId = `cmt-adm-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO comments (
+           id, article_slug, parent_id, author_name, author_role,
+           content, status, is_pinned, flag_reason, ip_hash, created_at
+         ) VALUES (?1, ?2, ?3, ?4, 'admin', ?5, 'approved', 0, NULL, 'admin-verified', ?6)`
+      )
+        .bind(replyId, parentRow.article_slug, targetParentId, adminAuthorName, content, nowIso)
+        .run();
+
+      await purgeArticleCommentCaches(request, env, parentRow.article_slug, site);
+
+      return jsonResponse(
+        {
+          ok: true,
+          reply: {
+            id: replyId,
+            articleSlug: parentRow.article_slug,
+            parentId: targetParentId,
+            authorName: adminAuthorName,
+            authorRole: 'admin',
+            content,
+            isPinned: false,
+            createdAt: nowIso,
+          },
+        },
+        201,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
     }
 
     return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404, request, env);
