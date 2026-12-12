@@ -1344,11 +1344,11 @@ export function AdminDashboard({
 
       let nextAdminHash = cfgDraft.admin.passwordHash;
       if (newAdminPass.trim()) {
-        if (newAdminPass.trim().length < 8) {
+        if (newAdminPass.trim().length < 12) {
           setErrorMessage(
             en
-              ? 'New Editor Room password must be at least 8 characters.'
-              : 'Password Editor Room baru minimal 8 karakter.'
+              ? 'New Editor Room password must be at least 12 characters.'
+              : 'Password Editor Room baru minimal 12 karakter.'
           );
           dashboardTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
@@ -4580,8 +4580,8 @@ export function AdminDashboard({
                         <div className="space-y-2">
                           <label className="block text-xs font-semibold">
                             {en
-                              ? 'Change Local Editor Room Password (Optional, PBKDF2 210k iterations, min. 8 chars)'
-                              : 'Ubah Password Editor Room Lokal (Opsional, PBKDF2 210k iterasi, min. 8 karakter)'}
+                              ? 'Change Local Editor Room Password (Optional, PBKDF2 210k iterations, min. 12 chars)'
+                              : 'Ubah Password Editor Room Lokal (Opsional, PBKDF2 210k iterasi, min. 12 karakter)'}
                           </label>
                           <input
                             type="password"
