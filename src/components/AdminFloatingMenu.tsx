@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, Edit3, FileText, Settings } from 'lucide-react';
+import { BarChart3, ChevronDown, Edit3, FileText, MessageSquareText, Settings } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ParentMenuPaletteSet } from '../lib/heroThemes';
 import type { AdminTab } from './AdminDashboard';
@@ -205,6 +205,16 @@ export function AdminFloatingMenu({
         colors: paletteColors.stats,
       },
       {
+        id: 'comments' as const,
+        fullLabel: en ? 'Comments' : 'Komentar',
+        shortLabel: en ? 'Comments' : 'Komentar',
+        microLabel: en ? 'Comments' : 'Komentar',
+        subtitle: en ? 'Moderation, SEO filter & Turnstile' : 'Moderasi, filter SEO & Turnstile',
+        icon: MessageSquareText,
+        badge: null as number | null,
+        colors: paletteColors.comments,
+      },
+      {
         id: 'settings' as const,
         fullLabel: en ? 'Appearance & Config' : 'Tampilan & Config',
         shortLabel: en ? 'Config' : 'Tampilan',
@@ -243,7 +253,7 @@ export function AdminFloatingMenu({
         <nav
           ref={inlineNavRef}
           aria-label={en ? 'Workspace Main Menu' : 'Menu Induk Ruang Editorial'}
-          className="flex sm:grid sm:grid-cols-4 items-center gap-1.5 sm:gap-2.5 lg:gap-3 w-full"
+          className="flex sm:grid sm:grid-cols-5 items-center gap-1.5 sm:gap-2.5 lg:gap-3 w-full"
         >
           {items.map((item) => {
             const Icon = item.icon;
@@ -414,7 +424,7 @@ export function AdminFloatingMenu({
               onClick={revealFloatingDock}
               style={{ top: `${headerHeight + 2}px` }}
               aria-label={en ? 'Show workspace menu dock' : 'Tampilkan menu utama workspace'}
-              title={en ? 'Show 4 workspace tabs' : 'Tampilkan 4 menu utama'}
+              title={en ? 'Show 5 workspace tabs' : 'Tampilkan 5 menu utama'}
               className="fixed left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full backdrop-blur-md bg-white/88 dark:bg-slate-900/88 border border-slate-200/85 dark:border-slate-700/80 shadow-md text-[11px] font-display font-semibold text-slate-700 dark:text-slate-200 opacity-80 hover:opacity-100 hover:scale-105 transition-all"
             >
               <span

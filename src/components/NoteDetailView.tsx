@@ -30,6 +30,7 @@ import {
 import { buildArticleSocialCopy } from '../lib/socialSeoCopy';
 import type { DevLogConfig, Note, SiteLanguage } from '../types/note';
 import { AdSenseSlot } from './AdSenseSlot';
+import { ArticleCommentsSection } from './ArticleCommentsSection';
 import { ArticleTocCard } from './ArticleTocCard';
 import { HeroArticleAdBox } from './HeroArticleAdBox';
 import { ImageLightbox, type LightboxImageItem } from './ImageLightbox';
@@ -909,6 +910,13 @@ export function NoteDetailView({
           </div>
         </section>
       )}
+
+      <ArticleCommentsSection
+        config={config}
+        note={note}
+        isDark={isDark}
+        isAuthenticated={isAuthenticated}
+      />
 
       {lightboxState && (
         <ImageLightbox

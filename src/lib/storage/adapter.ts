@@ -1,4 +1,8 @@
 import type {
+  AdminArticleComment,
+  ArticleComment,
+  CommentStatus,
+  CommentsListResponse,
   CompressedImageResult,
   DevLogConfig,
   Note,
@@ -635,6 +639,7 @@ export class StorageAdapter {
     config: {
       site?: Partial<DevLogConfig['site']>;
       adsense?: Partial<DevLogConfig['adsense']>;
+      comments?: Partial<DevLogConfig['comments']>;
     };
     updatedAt: string | null;
   } | null> {
@@ -648,6 +653,7 @@ export class StorageAdapter {
           config?: {
             site?: Partial<DevLogConfig['site']>;
             adsense?: Partial<DevLogConfig['adsense']>;
+            comments?: Partial<DevLogConfig['comments']>;
           } | null;
           updatedAt?: string | null;
         };
@@ -681,6 +687,7 @@ export class StorageAdapter {
           config: {
             site: parsed.site,
             adsense: parsed.adsense,
+            comments: parsed.comments,
           },
           updatedAt: null,
         };
@@ -724,6 +731,7 @@ export class StorageAdapter {
           body: JSON.stringify({
             site: cfg.site,
             adsense: cfg.adsense,
+            comments: cfg.comments,
           }),
         });
         if (!res.ok) {
@@ -743,6 +751,7 @@ export class StorageAdapter {
           config?: {
             site?: Partial<DevLogConfig['site']>;
             adsense?: Partial<DevLogConfig['adsense']>;
+            comments?: Partial<DevLogConfig['comments']>;
           };
           updatedAt?: string | null;
         };
@@ -769,6 +778,7 @@ export class StorageAdapter {
                 heroArticleAd: cfg.adsense.heroArticleAd,
               }
             : data.config?.adsense || cfg.adsense,
+          comments: data.config?.comments || cfg.comments,
         };
         markRemoteConfigSynced(syncedPayload, data.updatedAt);
         return {
@@ -1250,6 +1260,212 @@ export class StorageAdapter {
     }
     const data = (await res.json()) as { notes: Note[] };
     return (data.notes || []).map(normalizeNote);
+  }
+
+  // ---------------------------------------------------------------------------
+  // COMMENTS & MODERATION (CLOUDFLARE D1 + SEO VALUE GATE)
+  // ---------------------------------------------------------------------------
+  async listPublicComments(
+    slug: string,
+    options?: {
+      limit?: number;
+      cursorCreatedAt?: string;
+      cursorId?: string;
+      fresh?: boolean;
+    }
+  ): Promise<CommentsListResponse> {
+    if (!this.isD1Configured) {
+      return { comments: [], totalCount: 0, hasMore: false, nextCursor: null };
+    }
+    const params = new URLSearchParams({
+      slug: slug.trim().toLowerCase(),
+      limit: String(options?.limit || 15),
+    });
+    if (options?.cursorCreatedAt && options?.cursorId) {
+      params.set('cursorCreatedAt', options.cursorCreatedAt);
+      params.set('cursorId', options.cursorId);
+    }
+    if (options?.fresh) {
+      params.set('fresh', '1');
+    }
+    const res = await fetch(`${this.config.d1.workerUrl}/api/comments?${params.toString()}`, {
+      cache: options?.fresh ? 'no-store' : 'default',
+    });
+    if (!res.ok) {
+      throw new Error(
+        this.en ? 'Failed to load reader comments.' : 'Gagal memuat komentar pembaca.'
+      );
+    }
+    return (await res.json()) as CommentsListResponse;
+  }
+
+  async submitPublicComment(payload: {
+    articleSlug: string;
+    parentId?: string | null;
+    authorName: string;
+    content: string;
+    turnstileToken?: string;
+    website?: string;
+  }): Promise<{
+    ok: boolean;
+    status: 'pending' | 'approved';
+    message: string;
+    comment: ArticleComment | null;
+  }> {
+    if (!this.isD1Configured) {
+      throw new Error(
+        this.en
+          ? 'Reader comments require Cloudflare D1 + Worker active.'
+          : 'Komentar pembaca membutuhkan koneksi aktif ke Cloudflare D1 + Worker.'
+      );
+    }
+    const res = await fetch(`${this.config.d1.workerUrl}/api/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      status?: 'pending' | 'approved';
+      message?: string;
+      comment?: ArticleComment | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en
+            ? 'Your comment could not be submitted.'
+            : 'Komentar Anda belum memenuhi ketentuan atau gagal dikirim.')
+      );
+    }
+    return {
+      ok: Boolean(data.ok),
+      status: data.status === 'approved' ? 'approved' : 'pending',
+      message:
+        data.message ||
+        (this.en
+          ? 'Your comment has been received.'
+          : 'Terima kasih, komentar Anda telah diterima.'),
+      comment: data.comment || null,
+    };
+  }
+
+  async listAdminComments(options?: {
+    status?: CommentStatus | 'all';
+    slug?: string;
+    q?: string;
+    limit?: number;
+  }): Promise<{
+    items: AdminArticleComment[];
+    counts: { pending: number; approved: number; spam: number; total: number };
+  }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required to moderate comments.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan untuk moderasi komentar.'
+      );
+    }
+    const params = new URLSearchParams();
+    if (options?.status) params.set('status', options.status);
+    if (options?.slug) params.set('slug', options.slug);
+    if (options?.q) params.set('q', options.q);
+    if (options?.limit) params.set('limit', String(options.limit));
+
+    const res = await fetch(
+      `${this.config.d1.workerUrl}/api/admin/comments?${params.toString()}`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.d1Token}`,
+        },
+        cache: 'no-store',
+      }
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      items?: AdminArticleComment[];
+      counts?: { pending: number; approved: number; spam: number; total: number };
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Failed to load comments queue.' : 'Gagal memuat antrean komentar.')
+      );
+    }
+    return {
+      items: data.items || [],
+      counts: data.counts || { pending: 0, approved: 0, spam: 0, total: 0 },
+    };
+  }
+
+  async moderateAdminComment(
+    action: 'approve' | 'spam' | 'pin' | 'unpin' | 'delete' | 'purge-spam',
+    id?: string
+  ): Promise<{ ok: boolean; deleted?: number }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan.'
+      );
+    }
+    const res = await fetch(`${this.config.d1.workerUrl}/api/admin/comments/action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.d1Token}`,
+      },
+      body: JSON.stringify({ action, id }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      deleted?: number;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Moderation action failed.' : 'Aksi moderasi komentar gagal dijalankan.')
+      );
+    }
+    return { ok: Boolean(data.ok), deleted: data.deleted };
+  }
+
+  async replyAdminComment(payload: {
+    parentId: string;
+    content: string;
+    authorName?: string;
+  }): Promise<{ ok: boolean; reply?: ArticleComment }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan.'
+      );
+    }
+    const res = await fetch(`${this.config.d1.workerUrl}/api/admin/comments/reply`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.d1Token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      reply?: ArticleComment;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Failed to send admin reply.' : 'Gagal mengirim balasan admin.')
+      );
+    }
+    return { ok: Boolean(data.ok), reply: data.reply };
   }
 }
 

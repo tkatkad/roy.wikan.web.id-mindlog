@@ -1,4 +1,10 @@
-import type { AdSenseConfig, ArticleTocLayoutMode, DevLogConfig } from '../types/note';
+import type {
+  AdSenseConfig,
+  ArticleTocLayoutMode,
+  CommentsConfig,
+  DevLogConfig,
+  PreloadedArticleComments,
+} from '../types/note';
 import {
   DEFAULT_ABOUT_BIO_EN,
   DEFAULT_ABOUT_BIO_ID,
@@ -37,6 +43,7 @@ import { isValidBackgroundMode, isValidLogoStyle, isValidPaletteId } from './pal
 declare global {
   interface Window {
     DEVLOG_CONFIG?: Partial<DevLogConfig>;
+    __DEVLOG_INITIAL_COMMENTS__?: PreloadedArticleComments;
   }
 }
 
@@ -59,6 +66,73 @@ const DEFAULT_ADSENSE: AdSenseConfig = {
   manualAds: createDefaultManualAdsConfig(),
   heroArticleAd: createDefaultHeroArticleAdConfig(),
 };
+
+export const DEFAULT_COMMENTS_CONFIG: CommentsConfig = {
+  enabled: true,
+  moderationMode: 'strict-pending',
+  minChars: 40,
+  minWords: 6,
+  maxChars: 1200,
+  maxCommentsPerHour: 3,
+  strictSeoValueFilter: true,
+  blockAllLinksAndContacts: true,
+  includeInJsonLd: true,
+  requireTurnstile: true,
+  turnstileSiteKey: '',
+  customBlockedWords: '',
+  lockedSlugs: [],
+};
+
+export function normalizeCommentsConfig(raw?: Partial<CommentsConfig> | null): CommentsConfig {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const clamp = (val: unknown, min: number, max: number, fallback: number): number => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const minChars = clamp(src.minChars, 20, 200, DEFAULT_COMMENTS_CONFIG.minChars);
+  const maxChars = clamp(src.maxChars, Math.max(minChars + 40, 200), 2500, DEFAULT_COMMENTS_CONFIG.maxChars);
+  const rawLocked = Array.isArray(src.lockedSlugs) ? src.lockedSlugs : [];
+  const lockedSlugs = Array.from(
+    new Set(rawLocked.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean))
+  ).slice(0, 200);
+
+  return {
+    enabled: src.enabled !== undefined ? Boolean(src.enabled) : DEFAULT_COMMENTS_CONFIG.enabled,
+    moderationMode:
+      src.moderationMode === 'auto-clean' || src.moderationMode === 'frozen'
+        ? src.moderationMode
+        : DEFAULT_COMMENTS_CONFIG.moderationMode,
+    minChars,
+    minWords: clamp(src.minWords, 3, 30, DEFAULT_COMMENTS_CONFIG.minWords),
+    maxChars,
+    maxCommentsPerHour: clamp(
+      src.maxCommentsPerHour,
+      1,
+      20,
+      DEFAULT_COMMENTS_CONFIG.maxCommentsPerHour
+    ),
+    strictSeoValueFilter:
+      src.strictSeoValueFilter !== undefined
+        ? Boolean(src.strictSeoValueFilter)
+        : DEFAULT_COMMENTS_CONFIG.strictSeoValueFilter,
+    blockAllLinksAndContacts:
+      src.blockAllLinksAndContacts !== undefined
+        ? Boolean(src.blockAllLinksAndContacts)
+        : DEFAULT_COMMENTS_CONFIG.blockAllLinksAndContacts,
+    includeInJsonLd:
+      src.includeInJsonLd !== undefined
+        ? Boolean(src.includeInJsonLd)
+        : DEFAULT_COMMENTS_CONFIG.includeInJsonLd,
+    requireTurnstile:
+      src.requireTurnstile !== undefined
+        ? Boolean(src.requireTurnstile)
+        : DEFAULT_COMMENTS_CONFIG.requireTurnstile,
+    turnstileSiteKey: String(src.turnstileSiteKey || '').trim().slice(0, 120),
+    customBlockedWords: String(src.customBlockedWords || '').slice(0, 2000),
+    lockedSlugs,
+  };
+}
 
 const DEFAULT_CONFIG: DevLogConfig = {
   storageMode: 'github',
@@ -112,6 +186,7 @@ const DEFAULT_CONFIG: DevLogConfig = {
     passwordHash: '',
   },
   adsense: DEFAULT_ADSENSE,
+  comments: DEFAULT_COMMENTS_CONFIG,
 };
 
 function inferDefaultEmail(hostname: string): string {
@@ -485,6 +560,11 @@ export function getRuntimeConfig(): DevLogConfig {
       ...(overrideCfg.admin || {}),
     },
     adsense: mergedAdsense,
+    comments: normalizeCommentsConfig({
+      ...(globalCfg.comments || {}),
+      ...(remoteCacheCfg.comments || {}),
+      ...(overrideCfg.comments || {}),
+    }),
   };
 
   if (!merged.site.baseUrl && typeof window !== 'undefined') {
@@ -530,6 +610,10 @@ export function saveRuntimeConfigOverride(partial: Partial<DevLogConfig>): DevLo
       d1: { ...current.d1, ...(partial.d1 || {}) },
       admin: { ...current.admin, ...(partial.admin || {}) },
       adsense: { ...current.adsense, ...(partial.adsense || {}) },
+      comments: normalizeCommentsConfig({
+        ...(current.comments || DEFAULT_COMMENTS_CONFIG),
+        ...(partial.comments || {}),
+      }),
     };
     window.localStorage.setItem(OVERRIDE_STORAGE_KEY, JSON.stringify(next));
     window.localStorage.setItem(LOCAL_CONFIG_UPDATED_AT_KEY, String(Date.now()));
@@ -542,6 +626,7 @@ export function applyRemoteConfigCache(
   remote: {
     site?: Partial<DevLogConfig['site']>;
     adsense?: Partial<DevLogConfig['adsense']>;
+    comments?: Partial<DevLogConfig['comments']>;
   },
   remoteUpdatedAt?: string | null,
   options?: { forceApply?: boolean }
@@ -590,6 +675,14 @@ export function applyRemoteConfigCache(
           ...parsed,
           site: { ...(parsed.site || {}), ...(remote.site || {}) } as DevLogConfig['site'],
           adsense: nextAdsense as DevLogConfig['adsense'],
+          ...(remote.comments
+            ? {
+                comments: normalizeCommentsConfig({
+                  ...(parsed.comments || DEFAULT_COMMENTS_CONFIG),
+                  ...remote.comments,
+                }),
+              }
+            : {}),
         };
         window.localStorage.setItem(OVERRIDE_STORAGE_KEY, JSON.stringify(nextOverride));
       } catch {
@@ -608,6 +701,7 @@ export function markRemoteConfigSynced(
   remote: {
     site?: Partial<DevLogConfig['site']>;
     adsense?: Partial<DevLogConfig['adsense']>;
+    comments?: Partial<DevLogConfig['comments']>;
   },
   remoteUpdatedAt?: string | null
 ): void {
@@ -696,6 +790,7 @@ export function exportConfigJsContent(cfg: DevLogConfig): string {
     d1: cfg.d1,
     admin: cfg.admin,
     adsense: cfg.adsense,
+    comments: normalizeCommentsConfig(cfg.comments),
   };
 
   return `/**

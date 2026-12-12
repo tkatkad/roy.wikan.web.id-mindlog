@@ -1244,6 +1244,7 @@ export interface ParentMenuPaletteSet {
   notes: ParentMenuTabColor;
   editor: ParentMenuTabColor;
   stats: ParentMenuTabColor;
+  comments: ParentMenuTabColor;
   settings: ParentMenuTabColor;
 }
 
@@ -1362,10 +1363,23 @@ export function buildParentMenuPaletteColors(
       l: bgMode === 'dark' ? 27 : 22,
     });
 
+  // Slot 5 (Komentar): distinct theme-harmonized accent color right after Statistik
+  const poolComments = chromaticPool.find((c) =>
+    isDistinctFromExisting(c, [slot1Raw, slot2Raw, slot3Raw, slot4Raw])
+  );
+  const slotCommentsRaw =
+    poolComments ||
+    hslToHex({
+      h: (primaryHsl.h + 272) % 360,
+      s: Math.max(48, Math.min(72, primaryHsl.s || 60)),
+      l: bgMode === 'dark' ? 37 : 33,
+    });
+
   return {
     notes: finalizeParentMenuColor(slot1Raw, bgMode),
     editor: finalizeParentMenuColor(slot2Raw, bgMode),
     stats: finalizeParentMenuColor(slot3Raw, bgMode),
+    comments: finalizeParentMenuColor(slotCommentsRaw, bgMode),
     settings: finalizeParentMenuColor(slot4Raw, bgMode),
   };
 }

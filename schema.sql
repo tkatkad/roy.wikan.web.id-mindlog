@@ -65,3 +65,26 @@ CREATE TABLE IF NOT EXISTS site_config (
   updated_at TEXT NOT NULL
 );
 
+-- Tabel komentar pembaca & moderasi (disaring SEO Value Gate sebelum disimpan)
+CREATE TABLE IF NOT EXISTS comments (
+  id TEXT PRIMARY KEY,
+  article_slug TEXT NOT NULL,
+  parent_id TEXT DEFAULT NULL,
+  author_name TEXT NOT NULL,
+  author_role TEXT NOT NULL DEFAULT 'guest' CHECK (author_role IN ('guest', 'admin')),
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'spam')),
+  is_pinned INTEGER NOT NULL DEFAULT 0,
+  flag_reason TEXT DEFAULT NULL,
+  ip_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comments_public
+  ON comments(article_slug, status, is_pinned DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_status_time
+  ON comments(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_ip_time
+  ON comments(ip_hash, created_at DESC);
+
+

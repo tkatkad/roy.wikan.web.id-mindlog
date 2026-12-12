@@ -78,6 +78,7 @@ import type { StorageAdapter } from '../lib/storage/adapter';
 import type {
   AdminSession,
   ArticleTocLayoutMode,
+  CommentsConfig,
   DevLogConfig,
   Note,
   NoteStatus,
@@ -89,6 +90,7 @@ import type {
 import { AdSenseComplianceTab } from './AdSenseComplianceTab';
 import { AdminFloatingMenu } from './AdminFloatingMenu';
 import { BannerRotatorCustomizer } from './BannerRotatorCustomizer';
+import { CommentsAdminTab } from './CommentsAdminTab';
 import { CustomSnippetsTab } from './CustomSnippetsTab';
 import { HeroCustomizer } from './HeroCustomizer';
 import type { LegalPageId } from './LegalPagesView';
@@ -96,7 +98,7 @@ import { LogoCustomizer } from './LogoCustomizer';
 import { NoteEditor } from './NoteEditor';
 import { NoteImportPanel } from './NoteImportPanel';
 
-export type AdminTab = 'notes' | 'editor' | 'stats' | 'settings';
+export type AdminTab = 'notes' | 'editor' | 'stats' | 'comments' | 'settings';
 
 interface AdminDashboardProps {
   config: DevLogConfig;
@@ -955,6 +957,24 @@ export function AdminDashboard({
       };
     },
     [en, onConfigChanged]
+  );
+
+  const handleUpdateCommentsDraft = useCallback(
+    async (nextComments: CommentsConfig, syncImmediately = false) => {
+      const updated = saveRuntimeConfigOverride({
+        comments: nextComments,
+      });
+      setCfgDraft((prev) => ({
+        ...prev,
+        comments: updated.comments,
+      }));
+      onConfigChanged(updated);
+
+      if (syncImmediately) {
+        await flushRemoteConfigSync(updated, { forceWorkspaceWrite: true });
+      }
+    },
+    [flushRemoteConfigSync, onConfigChanged]
   );
 
   const syncFrontpageNow = useCallback(
@@ -2696,6 +2716,20 @@ export function AdminDashboard({
             </section>
           </div>
         </div>
+      )}
+
+      {/* TAB 3B: COMMENTS MODERATION & SEO VALUE GATE */}
+      {tab === 'comments' && (
+        <CommentsAdminTab
+          config={config}
+          cfgDraft={cfgDraft}
+          session={session}
+          notes={notes}
+          storage={storage}
+          en={en}
+          onUpdateCommentsDraft={handleUpdateCommentsDraft}
+          onOpenNotePublic={onOpenNotePublic}
+        />
       )}
 
       {/* TAB 4: SETTINGS, PALETTE PICKER & CONFIG EXPORT */}
