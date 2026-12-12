@@ -456,6 +456,112 @@ export function splitHtmlForMidArticleAd(
   return { beforeHtml, afterHtml };
 }
 
+export interface MidArticleChunk {
+  html: string;
+  insertAfter?: 'related' | 'midAd';
+}
+
+/**
+ * Membagi HTML artikel menjadi beberapa potongan untuk menyisipkan box "Baca Juga :"
+ * dan/atau slot iklan Mid-Article secara terpisah di tengah perjalanan baca tanpa memutus heading.
+ */
+export function splitHtmlForMidArticleInsertions(
+  safeHtml: string,
+  options: { wantInlineRelated: boolean; wantMidAd: boolean }
+): MidArticleChunk[] | null {
+  const { wantInlineRelated, wantMidAd } = options;
+  if ((!wantInlineRelated && !wantMidAd) || !safeHtml || typeof DOMParser === 'undefined') {
+    return null;
+  }
+
+  const doc = new DOMParser().parseFromString(safeHtml, 'text/html');
+  const blocks = Array.from(doc.body.children);
+  const total = blocks.length;
+  if (total < 3) return null;
+
+  const isHeading = (el: Element | undefined) =>
+    Boolean(el && /^H[1-6]$/.test(el.tagName));
+
+  const isSafeSplit = (idx: number, minAfter = 1): boolean => {
+    if (idx < 2 || idx > total - minAfter) return false;
+    if (isHeading(blocks[idx - 1])) return false;
+    if (idx === total - 1 && isHeading(blocks[idx])) return false;
+    return true;
+  };
+
+  const findNearestSafeSplit = (
+    targetIdx: number,
+    minIdx: number,
+    maxIdx: number,
+    minAfter = 1
+  ): number | null => {
+    let best: number | null = null;
+    let bestDist = Infinity;
+    for (let i = Math.max(2, minIdx); i <= Math.min(total - minAfter, maxIdx); i++) {
+      if (!isSafeSplit(i, minAfter)) continue;
+      const dist = Math.abs(i - targetIdx);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  };
+
+  const sliceHtml = (start: number, end: number) =>
+    blocks
+      .slice(start, end)
+      .map((el) => el.outerHTML)
+      .join('\n');
+
+  if (wantInlineRelated && wantMidAd && total >= 5) {
+    const firstIdx = findNearestSafeSplit(Math.round(total * 0.36), 2, total - 3, 2);
+    const secondIdx =
+      firstIdx !== null
+        ? findNearestSafeSplit(Math.round(total * 0.68), firstIdx + 2, total - 1, 1)
+        : null;
+
+    if (firstIdx !== null && secondIdx !== null) {
+      const p1 = sliceHtml(0, firstIdx);
+      const p2 = sliceHtml(firstIdx, secondIdx);
+      const p3 = sliceHtml(secondIdx, total);
+      if (p1 && p2 && p3) {
+        return [
+          { html: p1, insertAfter: 'related' },
+          { html: p2, insertAfter: 'midAd' },
+          { html: p3 },
+        ];
+      }
+    }
+  }
+
+  // Kasus 1 sisipan utama (atau artikel 4 blok yang memakai 1 titik tengah)
+  if (wantMidAd && !wantInlineRelated) {
+    if (total < 4) return null;
+    const midIdx = findNearestSafeSplit(Math.floor(total / 2), 2, total - 1, 1);
+    if (midIdx === null) return null;
+    const p1 = sliceHtml(0, midIdx);
+    const p2 = sliceHtml(midIdx, total);
+    if (!p1 || !p2) return null;
+    return [{ html: p1, insertAfter: 'midAd' }, { html: p2 }];
+  }
+
+  if (wantInlineRelated) {
+    const minAfter = total >= 4 ? 2 : 1;
+    let relIdx = findNearestSafeSplit(Math.round(total * 0.48), 2, total - minAfter, minAfter);
+    if (relIdx === null && total >= 4) {
+      relIdx = findNearestSafeSplit(Math.round(total * 0.48), 2, total - 1, 1);
+    }
+    if (relIdx === null) return null;
+    const p1 = sliceHtml(0, relIdx);
+    const p2 = sliceHtml(relIdx, total);
+    if (!p1 || !p2) return null;
+    return [{ html: p1, insertAfter: 'related' }, { html: p2 }];
+  }
+
+  return null;
+}
+
 export type ArticleTocTag =
   | 'h2'
   | 'h3'

@@ -693,6 +693,7 @@ export default function App() {
           setAdminTab('settings');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onLogout={handleLogout}
       />
 
       <div className="flex-1">
@@ -813,7 +814,6 @@ export default function App() {
             onThemeModeChanged={(mode) => setIsDark(mode === 'dark')}
             onOpenNotePublic={(slug) => navigateUrl('note', slug)}
             onOpenLegalPage={(page) => navigateUrl(page)}
-            onLogout={handleLogout}
           />
         )}
 
