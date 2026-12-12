@@ -209,6 +209,28 @@ export interface AdSenseManualSlotsConfig {
   bottomArticle: AdSenseManualSlotConfig;
 }
 
+export type HeroArticleAdMode = 'off' | 'adsense' | 'custom' | 'rotated-both';
+export type HeroArticleAdRotationOrder = 'sequential' | 'random';
+
+export interface HeroPromoSlot {
+  id: number; // 1..10
+  enabled: boolean;
+  name: string;
+  label: string;
+  html: string;
+}
+
+export interface HeroArticleAdConfig {
+  enabled: boolean;
+  mode: HeroArticleAdMode;
+  rotationOrder?: HeroArticleAdRotationOrder;
+  slotId: string;
+  format: AdSenseSlotFormat;
+  customHtml: string;
+  customLabel?: string;
+  customSlots?: HeroPromoSlot[];
+}
+
 export interface AdSenseConfig {
   publisherId: string; // Format: ca-pub-XXXXXXXXXXXXXXXX atau pub-XXXXXXXXXXXXXXXX
   enableVerificationScript: boolean;
@@ -222,6 +244,7 @@ export interface AdSenseConfig {
   customPrivacyExtra: string;
   lastUpdated: string;
   manualAds?: AdSenseManualSlotsConfig;
+  heroArticleAd?: HeroArticleAdConfig;
 }
 
 export type ArticleTocLayoutMode = 'sidebar-right' | 'sidebar-left' | 'horizontal';
@@ -292,6 +315,7 @@ export interface Note {
   lockedCount: number;
   coverImage?: string;
   coverDisplayMode?: CoverDisplayMode;
+  coverSource?: 'generated' | 'manual' | 'inline';
   author: string;
   readingTimeMin: number;
   createdAt: string;

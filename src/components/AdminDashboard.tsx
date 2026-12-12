@@ -813,6 +813,7 @@ export function AdminDashboard({
         synced: boolean;
         target: 'd1' | 'github' | 'local-only';
         updatedAt?: string | null;
+        workerNeedsRedeploy?: boolean;
         reason?: 'no-d1-token' | 'no-github-token' | 'no-remote-backend';
         error?: string;
       } = { synced: false, target: 'local-only' };
@@ -861,16 +862,25 @@ export function AdminDashboard({
       }
 
       if (result.synced && result.target === 'd1') {
-        setConfigSyncState('synced');
-        setConfigSyncDetail(
-          workspaceResult.written
-            ? en
-              ? 'Instantly saved to localStorage, Cloudflare D1 & public/config.js.'
-              : 'Tersimpan instan di localStorage, Cloudflare D1 & file public/config.js.'
-            : en
-            ? 'Instantly saved to localStorage & Cloudflare D1.'
-            : 'Tersimpan instan di localStorage & Cloudflare D1.'
-        );
+        if (result.workerNeedsRedeploy) {
+          setConfigSyncState('error');
+          setConfigSyncDetail(
+            en
+              ? 'Saved locally, but Cloudflare Worker is outdated and stripped Hero Promo settings (heroArticleAd). Redeploy worker.js to Cloudflare Workers.'
+              : 'Tersimpan lokal, namun Cloudflare Worker masih versi lama dan belum menyimpan Hero Promo (heroArticleAd). Deploy ulang file worker.js ke Cloudflare Workers.'
+          );
+        } else {
+          setConfigSyncState('synced');
+          setConfigSyncDetail(
+            workspaceResult.written
+              ? en
+                ? 'Instantly saved to localStorage, Cloudflare D1 & public/config.js.'
+                : 'Tersimpan instan di localStorage, Cloudflare D1 & file public/config.js.'
+              : en
+              ? 'Instantly saved to localStorage & Cloudflare D1.'
+              : 'Tersimpan instan di localStorage & Cloudflare D1.'
+          );
+        }
       } else if (result.synced && result.target === 'github') {
         setConfigSyncState('synced');
         setConfigSyncDetail(
@@ -4870,6 +4880,12 @@ export function AdminDashboard({
                         notes={notes}
                         session={session}
                         storage={storage}
+                        onChangeDraft={(nextAdsense) => {
+                          setCfgDraft((prev) => ({
+                            ...prev,
+                            adsense: nextAdsense,
+                          }));
+                        }}
                         onSaveAdsenseConfig={(nextAdsense) => {
                           const updated = saveRuntimeConfigOverride({ adsense: nextAdsense });
                           setCfgDraft(updated);

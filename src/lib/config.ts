@@ -16,7 +16,9 @@ import {
   normalizeBannerRotatorConfig,
 } from './bannerRotator';
 import {
+  createDefaultHeroArticleAdConfig,
   createDefaultManualAdsConfig,
+  normalizeHeroArticleAdConfig,
   normalizeManualAdsConfig,
 } from './adsense';
 import {
@@ -55,6 +57,7 @@ const DEFAULT_ADSENSE: AdSenseConfig = {
   customPrivacyExtra: '',
   lastUpdated: '2026-12-08',
   manualAds: createDefaultManualAdsConfig(),
+  heroArticleAd: createDefaultHeroArticleAdConfig(),
 };
 
 const DEFAULT_CONFIG: DevLogConfig = {
@@ -137,6 +140,23 @@ export function isDevPreviewEnvironment(): boolean {
     host === '127.0.0.1' ||
     /^ais-(?:dev|pre)-[^.]+\.[^.]+\.run\.app$/i.test(host)
   );
+}
+
+function hasHeroArticleAdUserConfig(
+  raw?: Partial<AdSenseConfig['heroArticleAd']> | null
+): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  if (raw.enabled) return true;
+  if (raw.mode && raw.mode !== 'off') return true;
+  if ((raw.slotId || '').trim()) return true;
+  if ((raw.customHtml || '').trim()) return true;
+  if (
+    Array.isArray(raw.customSlots) &&
+    raw.customSlots.some((s) => Boolean(s && (s.enabled || (s.html || '').trim())))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function getRuntimeConfig(): DevLogConfig {
@@ -274,6 +294,17 @@ export function getRuntimeConfig(): DevLogConfig {
       overrideCfg.adsense?.manualAds ??
         remoteCacheCfg.adsense?.manualAds ??
         globalCfg.adsense?.manualAds
+    ),
+    heroArticleAd: normalizeHeroArticleAdConfig(
+      (hasHeroArticleAdUserConfig(overrideCfg.adsense?.heroArticleAd)
+        ? overrideCfg.adsense?.heroArticleAd
+        : undefined) ??
+        (hasHeroArticleAdUserConfig(remoteCacheCfg.adsense?.heroArticleAd)
+          ? remoteCacheCfg.adsense?.heroArticleAd
+          : undefined) ??
+        globalCfg.adsense?.heroArticleAd ??
+        overrideCfg.adsense?.heroArticleAd ??
+        remoteCacheCfg.adsense?.heroArticleAd
     ),
   };
 
@@ -543,13 +574,22 @@ export function applyRemoteConfigCache(
     if (rawOverride) {
       try {
         const parsed = JSON.parse(rawOverride) as Partial<DevLogConfig>;
+        const globalHero = (typeof window !== 'undefined' && window.DEVLOG_CONFIG?.adsense?.heroArticleAd) || undefined;
+        const nextAdsense: Partial<DevLogConfig['adsense']> = {
+          ...(parsed.adsense || {}),
+          ...(remote.adsense || {}),
+        };
+        if (
+          !remote.adsense?.heroArticleAd &&
+          !hasHeroArticleAdUserConfig(parsed.adsense?.heroArticleAd) &&
+          hasHeroArticleAdUserConfig(globalHero)
+        ) {
+          nextAdsense.heroArticleAd = globalHero;
+        }
         const nextOverride: Partial<DevLogConfig> = {
           ...parsed,
           site: { ...(parsed.site || {}), ...(remote.site || {}) } as DevLogConfig['site'],
-          adsense: {
-            ...(parsed.adsense || {}),
-            ...(remote.adsense || {}),
-          } as DevLogConfig['adsense'],
+          adsense: nextAdsense as DevLogConfig['adsense'],
         };
         window.localStorage.setItem(OVERRIDE_STORAGE_KEY, JSON.stringify(nextOverride));
       } catch {
