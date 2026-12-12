@@ -174,7 +174,7 @@ export function normalizeHeroArticleAdConfig(
         id: slotId,
         enabled: Boolean(matched.enabled),
         name: typeof matched.name === 'string' ? matched.name.slice(0, 60) : '',
-        label: typeof matched.label === 'string' ? matched.label.trim().slice(0, 40) : '',
+        label: typeof matched.label === 'string' ? matched.label.slice(0, 40) : '',
         html:
           typeof matched.html === 'string'
             ? matched.html.slice(0, MAX_HERO_PROMO_HTML_CHARS)
@@ -212,7 +212,7 @@ export function normalizeHeroArticleAdConfig(
     format: normalizeAdSlotFormat(raw.format, 'display-responsive'),
     customHtml: firstActiveHtml,
     customLabel:
-      typeof raw.customLabel === 'string' ? raw.customLabel.trim().slice(0, 40) : '',
+      typeof raw.customLabel === 'string' ? raw.customLabel.slice(0, 40) : '',
     customSlots: slots,
   };
 }
