@@ -358,11 +358,21 @@ export function AdSenseComplianceTab({
       return;
     }
 
+    const trimmedHeroAd: HeroArticleAdConfig = {
+      ...normalizedHeroAd,
+      customLabel: normalizedHeroAd.customLabel?.trim() || '',
+      customSlots: (normalizedHeroAd.customSlots || []).map((s) => ({
+        ...s,
+        name: s.name.trim(),
+        label: s.label.trim(),
+      })),
+    };
+
     onSaveAdsenseConfig({
       ...form,
       publisherId: parsedPub ? parsedPub.caPub : form.publisherId.trim(),
       manualAds: normalizedManual,
-      heroArticleAd: normalizedHeroAd,
+      heroArticleAd: trimmedHeroAd,
     });
     const isD1 = config.storageMode === 'd1' && Boolean(config.d1.workerUrl.trim());
     setFeedback({
