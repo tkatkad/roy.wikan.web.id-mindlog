@@ -179,11 +179,11 @@ export function AdminLoginModal({
 
       // Passphrase mode (PBKDF2 210k iterasi)
       if (isFirstRunPassphraseSetup) {
-        if (secretInput.length < 8) {
+        if (secretInput.length < 12) {
           throw new Error(
             en
-              ? 'Initial Editor Room password must be at least 8 characters.'
-              : 'Password Editor Room pertama kali minimal 8 karakter.'
+              ? 'Initial Editor Room password must be at least 12 characters.'
+              : 'Password Editor Room pertama kali minimal 12 karakter.'
           );
         }
         if (secretInput !== confirmInput) {
@@ -342,8 +342,8 @@ export function AdminLoginModal({
           {isFirstRunPassphraseSetup && (
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
               {en
-                ? 'No Editor Room password has been set yet. Create a new password (min. 8 characters) to secure the workspace with 210,000-iteration PBKDF2 hashing.'
-                : 'Belum ada password Editor Room yang ditetapkan. Buat password baru (min. 8 karakter) untuk mengamankan ruang editorial dengan hash PBKDF2 210.000 iterasi.'}
+                ? 'No Editor Room password has been set yet. Create a strong unique password (min. 12 characters, never reuse personal passwords) to secure the local workspace with 210,000-iteration PBKDF2 hashing.'
+                : 'Belum ada password Editor Room yang ditetapkan. Buat password unik yang kuat (min. 12 karakter, jangan pakai ulang password pribadi) untuk mengamankan workspace lokal dengan hash PBKDF2 210.000 iterasi.'}
             </p>
           )}
 
@@ -355,8 +355,8 @@ export function AdminLoginModal({
                 ? 'GitHub Fine-Grained Personal Access Token'
                 : isFirstRunPassphraseSetup
                 ? en
-                  ? 'New Editor Room Password (min. 8 chars)'
-                  : 'Password Editor Room Baru (min. 8 karakter)'
+                  ? 'New Editor Room Password (min. 12 chars)'
+                  : 'Password Editor Room Baru (min. 12 karakter)'
                 : en
                 ? 'Editor Room Password'
                 : 'Password Editor Room'}

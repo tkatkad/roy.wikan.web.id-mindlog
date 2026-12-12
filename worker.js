@@ -12,17 +12,59 @@
  * ============================================================================
  */
 
-const WORKER_SCRIPT_VERSION = '2026-12-11.frontpage-ssr-v4';
+const WORKER_SCRIPT_VERSION = '2026-12-12.auth-hardened-v5';
 
 const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran gambar Base64 di row D1 (~550 KB)
 const MAX_NOTE_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body JSON
 const MAX_CONFIG_PAYLOAD_BYTES = 256 * 1024; // 256 KB max body untuk config tampilan, 10 slot hero promo, banner rotator & situs
 const MAX_SMALL_PAYLOAD_BYTES = 4096; // 4 KB max body untuk auth/track
 
-// Pengaturan Anti-Brute-Force & Anti-Flood L7
-const AUTH_MAX_FAILURES = 5;
-const AUTH_WINDOW_MS = 5 * 60 * 1000; // 5 menit
-const AUTH_LOCKOUT_MS = 15 * 60 * 1000; // 15 menit blokir setelah 5 gagal
+// Pengaturan Anti-Brute-Force Bertingkat (Exact IP + Subnet IPv6 /64 & IPv4 /24 + Global Circuit Breaker)
+const AUTH_POLICY_IP = {
+  decayMs: 24 * 60 * 60 * 1000, // 24 jam retensi hitungan gagal per IP
+  t1At: 5,
+  t2At: 6,
+  t3At: 10,
+  t4At: 15,
+  t1LockMs: 15 * 60 * 1000, // 15 menit
+  t2LockMs: 60 * 60 * 1000, // 1 jam
+  t3LockMs: 6 * 60 * 60 * 1000, // 6 jam
+  t4LockMs: 24 * 60 * 60 * 1000, // 24 jam
+};
+const AUTH_POLICY_NET6 = {
+  decayMs: 24 * 60 * 60 * 1000,
+  t1At: 8,
+  t2At: 12,
+  t3At: 18,
+  t4At: 24,
+  t1LockMs: 30 * 60 * 1000, // 30 menit per /64 IPv6
+  t2LockMs: 2 * 60 * 60 * 1000, // 2 jam
+  t3LockMs: 12 * 60 * 60 * 1000, // 12 jam
+  t4LockMs: 24 * 60 * 60 * 1000, // 24 jam
+};
+const AUTH_POLICY_NET4 = {
+  decayMs: 60 * 60 * 1000, // 1 jam per /24 IPv4 (toleran CGNAT normal, blokir proxy spray)
+  t1At: 20,
+  t2At: 30,
+  t3At: 45,
+  t4At: 60,
+  t1LockMs: 15 * 60 * 1000,
+  t2LockMs: 60 * 60 * 1000,
+  t3LockMs: 6 * 60 * 60 * 1000,
+  t4LockMs: 24 * 60 * 60 * 1000,
+};
+const AUTH_POLICY_GLOBAL = {
+  decayMs: 10 * 60 * 1000, // Jendela 10 menit lintas seluruh IP
+  t1At: 30,
+  t2At: 45,
+  t3At: 70,
+  t4At: 100,
+  t1LockMs: 60 * 1000, // 60 detik global cooldown (anti-botnet tanpa DoS permanen)
+  t2LockMs: 3 * 60 * 1000, // 3 menit
+  t3LockMs: 10 * 60 * 1000, // 10 menit
+  t4LockMs: 15 * 60 * 1000, // 15 menit
+};
+const AUTH_GLOBAL_BUCKET_KEY = 'global:auth_all';
 const PUBLIC_TRACK_LIMIT_PER_MIN = 20;
 
 const isolateAuthGuard = new Map();
@@ -93,22 +135,100 @@ async function readJsonWithLimit(request, maxBytes) {
   return JSON.parse(text);
 }
 
-async function getHashedClientIp(request, env) {
-  const ip =
-    request.headers.get('CF-Connecting-IP') ||
-    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-    'unknown';
-  const salt = String(env.ADMIN_SECRET || 'mindlog-ip-salt').slice(0, 16);
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}:${ip}`));
+function getTrustedClientIp(request) {
+  // Gunakan hanya CF-Connecting-IP dari edge Cloudflare untuk keamanan auth (jangan percaya X-Forwarded-For yang bisa dipalsukan klien)
+  const cfIp = (request.headers.get('CF-Connecting-IP') || '').trim();
+  return cfIp || 'local-dev';
+}
+
+function expandIpv6Hextets(ip) {
+  const clean = String(ip || '').split('%')[0].trim().toLowerCase();
+  if (!clean.includes(':')) return null;
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':').filter(Boolean) : [];
+  const lastSegment = right.length ? right[right.length - 1] : left[left.length - 1];
+  if (lastSegment && lastSegment.includes('.')) {
+    const octets = lastSegment.split('.');
+    if (octets.length !== 4 || octets.some((o) => !/^\d{1,3}$/.test(o) || Number(o) > 255)) {
+      return null;
+    }
+    const hi = ((Number(octets[0]) << 8) | Number(octets[1])).toString(16).padStart(4, '0');
+    const lo = ((Number(octets[2]) << 8) | Number(octets[3])).toString(16).padStart(4, '0');
+    if (right.length) {
+      right.pop();
+      right.push(hi, lo);
+    } else {
+      left.pop();
+      left.push(hi, lo);
+    }
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return null;
+  if (halves.length === 1 && left.length !== 8) return null;
+  const full = [...left, ...Array(missing).fill('0'), ...right];
+  if (full.length !== 8) return null;
+  return full.map((h) => h.padStart(4, '0'));
+}
+
+function extractClientSubnet(rawIp) {
+  const ip = String(rawIp || '').trim();
+  if (!ip || ip === 'local-dev') return null;
+  if (ip.includes(':')) {
+    const hextets = expandIpv6Hextets(ip);
+    if (!hextets) return null;
+    return { kind: 'net6', policy: AUTH_POLICY_NET6, prefix: `${hextets.slice(0, 4).join(':')}::/64` };
+  }
+  const v4 = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    return { kind: 'net4', policy: AUTH_POLICY_NET4, prefix: `${v4[1]}.${v4[2]}.${v4[3]}.0/24` };
+  }
+  return null;
+}
+
+async function sha256HexWorker(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest))
-    .slice(0, 16)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
-async function checkAuthLockout(ipHash, env) {
+async function getRateLimitContext(request, env) {
+  const rawIp = getTrustedClientIp(request);
+  const saltDigest = await sha256HexWorker(
+    `mindlog-rl-v2:${String(env.ADMIN_SECRET || 'mindlog-ip-salt')}`
+  );
+  const ipHash = (await sha256HexWorker(`${saltDigest}:ip:${rawIp}`)).slice(0, 32);
+  const subnet = extractClientSubnet(rawIp);
+  const subnetHash = subnet
+    ? (await sha256HexWorker(`${saltDigest}:${subnet.kind}:${subnet.prefix}`)).slice(0, 32)
+    : null;
+  return {
+    rawIp,
+    ipHash,
+    subnetHash,
+    subnetPolicy: subnet ? subnet.policy : null,
+    globalHash: AUTH_GLOBAL_BUCKET_KEY,
+  };
+}
+
+async function getHashedClientIp(request, env) {
+  const ctx = await getRateLimitContext(request, env);
+  return ctx.ipHash;
+}
+
+function setIsolateAuthCache(key, entry) {
+  if (isolateAuthGuard.size >= 2000 && !isolateAuthGuard.has(key)) {
+    const oldestKey = isolateAuthGuard.keys().next().value;
+    if (oldestKey) isolateAuthGuard.delete(oldestKey);
+  }
+  isolateAuthGuard.set(key, entry);
+}
+
+async function checkBucketLockout(keyHash, env) {
   const now = Date.now();
-  const mem = isolateAuthGuard.get(ipHash);
+  const mem = isolateAuthGuard.get(keyHash);
   if (mem && mem.lockedUntil > now) {
     return Math.ceil((mem.lockedUntil - now) / 1000);
   }
@@ -117,13 +237,13 @@ async function checkAuthLockout(ipHash, env) {
     const row = await env.DB.prepare(
       'SELECT failures, window_start, locked_until FROM auth_rate_limits WHERE ip_hash = ?1 LIMIT 1'
     )
-      .bind(ipHash)
+      .bind(keyHash)
       .first();
     if (row && row.locked_until) {
       const lockTs = Date.parse(row.locked_until);
       if (Number.isFinite(lockTs) && lockTs > now) {
-        isolateAuthGuard.set(ipHash, {
-          failures: Number(row.failures || AUTH_MAX_FAILURES),
+        setIsolateAuthCache(keyHash, {
+          failures: Number(row.failures || AUTH_POLICY_IP.t1At),
           windowStart: Date.parse(row.window_start) || now,
           lockedUntil: lockTs,
         });
@@ -136,48 +256,211 @@ async function checkAuthLockout(ipHash, env) {
   return 0;
 }
 
-async function recordAuthFailure(ipHash, env) {
+async function checkAuthLockout(ctxOrIpHash, env) {
+  const keys =
+    typeof ctxOrIpHash === 'string'
+      ? [ctxOrIpHash, AUTH_GLOBAL_BUCKET_KEY]
+      : [ctxOrIpHash.ipHash, ctxOrIpHash.subnetHash, ctxOrIpHash.globalHash].filter(Boolean);
+  const results = await Promise.all(keys.map((k) => checkBucketLockout(k, env)));
+  return Math.max(0, ...results);
+}
+
+function computeLockoutMsForFailures(failures, policy) {
+  if (failures >= policy.t4At) return policy.t4LockMs;
+  if (failures >= policy.t3At) return policy.t3LockMs;
+  if (failures >= policy.t2At) return policy.t2LockMs;
+  if (failures >= policy.t1At) return policy.t1LockMs;
+  return 0;
+}
+
+async function recordBucketFailure(keyHash, policy, env) {
   const now = Date.now();
-  const prev = isolateAuthGuard.get(ipHash);
+  const nowIso = new Date(now).toISOString();
+  const decayCutoffIso = new Date(now - policy.decayMs).toISOString();
+  const lockTier1Iso = new Date(now + policy.t1LockMs).toISOString();
+  const lockTier2Iso = new Date(now + policy.t2LockMs).toISOString();
+  const lockTier3Iso = new Date(now + policy.t3LockMs).toISOString();
+  const lockTier4Iso = new Date(now + policy.t4LockMs).toISOString();
+
+  try {
+    // Atomic increment & progressive lockout langsung di D1 agar konsisten lintas POP & isolate Worker
+    await env.DB.prepare(
+      `INSERT INTO auth_rate_limits (ip_hash, failures, window_start, locked_until)
+       VALUES (?1, 1, ?2, NULL)
+       ON CONFLICT(ip_hash) DO UPDATE SET
+         failures = CASE
+           WHEN auth_rate_limits.locked_until IS NOT NULL AND auth_rate_limits.locked_until > ?2 THEN auth_rate_limits.failures
+           WHEN auth_rate_limits.window_start < ?3 THEN 1
+           ELSE auth_rate_limits.failures + 1
+         END,
+         window_start = CASE
+           WHEN auth_rate_limits.locked_until IS NOT NULL AND auth_rate_limits.locked_until > ?2 THEN auth_rate_limits.window_start
+           WHEN auth_rate_limits.window_start < ?3 THEN ?2
+           ELSE auth_rate_limits.window_start
+         END,
+         locked_until = CASE
+           WHEN auth_rate_limits.locked_until IS NOT NULL AND auth_rate_limits.locked_until > ?2 THEN auth_rate_limits.locked_until
+           WHEN auth_rate_limits.window_start < ?3 THEN NULL
+           WHEN (auth_rate_limits.failures + 1) >= ?11 THEN ?8
+           WHEN (auth_rate_limits.failures + 1) >= ?10 THEN ?7
+           WHEN (auth_rate_limits.failures + 1) >= ?9 THEN ?6
+           WHEN (auth_rate_limits.failures + 1) >= ?4 THEN ?5
+           ELSE NULL
+         END`
+    )
+      .bind(
+        keyHash,
+        nowIso,
+        decayCutoffIso,
+        policy.t1At,
+        lockTier1Iso,
+        lockTier2Iso,
+        lockTier3Iso,
+        lockTier4Iso,
+        policy.t2At,
+        policy.t3At,
+        policy.t4At
+      )
+      .run();
+
+    const updated = await env.DB.prepare(
+      'SELECT failures, window_start, locked_until FROM auth_rate_limits WHERE ip_hash = ?1 LIMIT 1'
+    )
+      .bind(keyHash)
+      .first();
+    if (updated) {
+      const lockTs = updated.locked_until ? Date.parse(updated.locked_until) : 0;
+      setIsolateAuthCache(keyHash, {
+        failures: Number(updated.failures || 1),
+        windowStart: Date.parse(updated.window_start) || now,
+        lockedUntil: Number.isFinite(lockTs) ? lockTs : 0,
+      });
+      return;
+    }
+  } catch {
+    // Fallback ke isolate cache jika tabel belum tersedia
+  }
+
+  const prev = isolateAuthGuard.get(keyHash);
   let failures = 1;
   let windowStart = now;
-
-  if (prev && now - prev.windowStart <= AUTH_WINDOW_MS) {
+  if (prev && prev.lockedUntil > now) {
+    return;
+  }
+  if (prev && now - prev.windowStart <= policy.decayMs) {
     failures = prev.failures + 1;
     windowStart = prev.windowStart;
   }
-
-  const lockedUntil = failures >= AUTH_MAX_FAILURES ? now + AUTH_LOCKOUT_MS : 0;
-  isolateAuthGuard.set(ipHash, { failures, windowStart, lockedUntil });
-
-  try {
-    await env.DB.prepare(
-      `INSERT INTO auth_rate_limits (ip_hash, failures, window_start, locked_until)
-       VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(ip_hash) DO UPDATE SET
-         failures = excluded.failures,
-         window_start = excluded.window_start,
-         locked_until = excluded.locked_until`
-    )
-      .bind(
-        ipHash,
-        failures,
-        new Date(windowStart).toISOString(),
-        lockedUntil ? new Date(lockedUntil).toISOString() : null
-      )
-      .run();
-  } catch {
-    // Abaikan jika tabel belum tersedia
-  }
+  const lockMs = computeLockoutMsForFailures(failures, policy);
+  setIsolateAuthCache(keyHash, {
+    failures,
+    windowStart,
+    lockedUntil: lockMs > 0 ? now + lockMs : 0,
+  });
 }
 
-async function clearAuthFailures(ipHash, env) {
-  isolateAuthGuard.delete(ipHash);
+async function recordAuthFailure(ctxOrIpHash, env) {
+  if (typeof ctxOrIpHash === 'string') {
+    await Promise.all([
+      recordBucketFailure(ctxOrIpHash, AUTH_POLICY_IP, env),
+      recordBucketFailure(AUTH_GLOBAL_BUCKET_KEY, AUTH_POLICY_GLOBAL, env),
+    ]);
+    return;
+  }
+  const tasks = [
+    recordBucketFailure(ctxOrIpHash.ipHash, AUTH_POLICY_IP, env),
+    recordBucketFailure(ctxOrIpHash.globalHash, AUTH_POLICY_GLOBAL, env),
+  ];
+  if (ctxOrIpHash.subnetHash && ctxOrIpHash.subnetPolicy) {
+    tasks.push(recordBucketFailure(ctxOrIpHash.subnetHash, ctxOrIpHash.subnetPolicy, env));
+  }
+  await Promise.all(tasks);
+}
+
+async function clearAuthFailures(ctxOrIpHash, env) {
+  const keys =
+    typeof ctxOrIpHash === 'string'
+      ? [ctxOrIpHash, AUTH_GLOBAL_BUCKET_KEY]
+      : [ctxOrIpHash.ipHash, ctxOrIpHash.subnetHash, ctxOrIpHash.globalHash].filter(Boolean);
+  for (const k of keys) {
+    isolateAuthGuard.delete(k);
+  }
   try {
-    await env.DB.prepare('DELETE FROM auth_rate_limits WHERE ip_hash = ?1').bind(ipHash).run();
+    await Promise.all(
+      keys.map((k) =>
+        env.DB.prepare('DELETE FROM auth_rate_limits WHERE ip_hash = ?1').bind(k).run()
+      )
+    );
   } catch {
     // ignore
   }
+}
+
+async function verifyTurnstileIfConfigured(request, env, rawIp) {
+  const turnstileSecret = String(env.TURNSTILE_SECRET_KEY || '').trim();
+  if (!turnstileSecret) return { ok: true };
+
+  let token = (request.headers.get('X-Turnstile-Token') || '').trim();
+  if (!token) {
+    try {
+      const cloned = request.clone();
+      const body = await readJsonWithLimit(cloned, MAX_SMALL_PAYLOAD_BYTES);
+      token = String(body?.turnstileToken || '').trim();
+    } catch {
+      token = '';
+    }
+  }
+  if (!token) {
+    return { ok: false, error: 'Verifikasi anti-bot Turnstile diperlukan.' };
+  }
+
+  try {
+    const form = new URLSearchParams();
+    form.set('secret', turnstileSecret);
+    form.set('response', token);
+    if (rawIp && rawIp !== 'local-dev') {
+      form.set('remoteip', rawIp);
+    }
+    const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: form,
+    });
+    const data = await verifyRes.json().catch(() => ({}));
+    if (!data || !data.success) {
+      return { ok: false, error: 'Verifikasi Turnstile tidak valid atau kedaluwarsa.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Gagal memverifikasi tantangan keamanan Turnstile.' };
+  }
+}
+
+async function requireAdminAuth(request, env) {
+  const rlCtx = await getRateLimitContext(request, env);
+  const lockedSeconds = await checkAuthLockout(rlCtx, env);
+  if (lockedSeconds > 0) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
+        429,
+        request,
+        env,
+        { 'Retry-After': String(lockedSeconds), 'Cache-Control': 'no-store' }
+      ),
+    };
+  }
+  if (!(await isAuthorized(request, env))) {
+    await recordAuthFailure(rlCtx, env);
+    return {
+      ok: false,
+      response: jsonResponse({ error: 'Unauthorized' }, 401, request, env, {
+        'Cache-Control': 'no-store',
+      }),
+    };
+  }
+  await clearAuthFailures(rlCtx, env);
+  return { ok: true, rlCtx };
 }
 
 function isPublicWriteFlood(ipHash) {
@@ -1462,10 +1745,10 @@ export default {
       );
     }
 
-    // 2. Verifikasi Secret Editor Room (Dilindungi Rate Limit & Lockout IP)
+    // 2. Verifikasi Secret Editor Room (Dilindungi Rate Limit Multi-Scope & Lockout D1 Atomik)
     if (path === '/api/auth/verify' && request.method === 'POST') {
-      const ipHash = await getHashedClientIp(request, env);
-      const lockedSeconds = await checkAuthLockout(ipHash, env);
+      const rlCtx = await getRateLimitContext(request, env);
+      const lockedSeconds = await checkAuthLockout(rlCtx, env);
       if (lockedSeconds > 0) {
         return jsonResponse(
           {
@@ -1479,9 +1762,21 @@ export default {
         );
       }
 
+      const turnstileCheck = await verifyTurnstileIfConfigured(request, env, rlCtx.rawIp);
+      if (!turnstileCheck.ok) {
+        await recordAuthFailure(rlCtx, env);
+        return jsonResponse(
+          { ok: false, error: turnstileCheck.error || 'Verifikasi keamanan gagal.' },
+          403,
+          request,
+          env,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
       const ok = await isAuthorized(request, env);
       if (!ok) {
-        await recordAuthFailure(ipHash, env);
+        await recordAuthFailure(rlCtx, env);
         return jsonResponse(
           { ok: false, error: 'Token atau password Editor Room salah.' },
           401,
@@ -1491,7 +1786,7 @@ export default {
         );
       }
 
-      await clearAuthFailures(ipHash, env);
+      await clearAuthFailures(rlCtx, env);
       return jsonResponse({ ok: true }, 200, request, env, { 'Cache-Control': 'no-store' });
     }
 
@@ -1499,21 +1794,23 @@ export default {
     if (path === '/api/notes' && request.method === 'GET') {
       const wantDrafts = url.searchParams.get('includeDrafts') === '1';
       let authorized = false;
-      if (wantDrafts) {
-        const ipHash = await getHashedClientIp(request, env);
-        const lockedSeconds = await checkAuthLockout(ipHash, env);
+      if (wantDrafts && request.headers.get('Authorization')) {
+        const rlCtx = await getRateLimitContext(request, env);
+        const lockedSeconds = await checkAuthLockout(rlCtx, env);
         if (lockedSeconds > 0) {
           return jsonResponse(
             { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
             429,
             request,
             env,
-            { 'Retry-After': String(lockedSeconds) }
+            { 'Retry-After': String(lockedSeconds), 'Cache-Control': 'no-store' }
           );
         }
         authorized = await isAuthorized(request, env);
-        if (!authorized && request.headers.get('Authorization')) {
-          await recordAuthFailure(ipHash, env);
+        if (!authorized) {
+          await recordAuthFailure(rlCtx, env);
+        } else {
+          await clearAuthFailures(rlCtx, env);
         }
       }
 
@@ -1544,10 +1841,31 @@ export default {
       }
 
       if (row.status === 'draft') {
+        const authHeader = request.headers.get('Authorization');
+        if (!authHeader) {
+          return jsonResponse({ error: 'Catatan tidak ditemukan.' }, 404, request, env, {
+            'Cache-Control': 'no-store',
+          });
+        }
+        const rlCtx = await getRateLimitContext(request, env);
+        const lockedSeconds = await checkAuthLockout(rlCtx, env);
+        if (lockedSeconds > 0) {
+          return jsonResponse(
+            { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
+            429,
+            request,
+            env,
+            { 'Retry-After': String(lockedSeconds), 'Cache-Control': 'no-store' }
+          );
+        }
         const authorized = await isAuthorized(request, env);
         if (!authorized) {
-          return jsonResponse({ error: 'Catatan tidak ditemukan.' }, 404, request, env);
+          await recordAuthFailure(rlCtx, env);
+          return jsonResponse({ error: 'Catatan tidak ditemukan.' }, 404, request, env, {
+            'Cache-Control': 'no-store',
+          });
         }
+        await clearAuthFailures(rlCtx, env);
       } else {
         const ipHash = await getHashedClientIp(request, env);
         if (!isPublicWriteFlood(ipHash)) {
@@ -1560,20 +1878,9 @@ export default {
 
     // 5. Simpan / Update Catatan (Editor Room Only)
     if (path === '/api/notes' && request.method === 'POST') {
-      const ipHash = await getHashedClientIp(request, env);
-      const lockedSeconds = await checkAuthLockout(ipHash, env);
-      if (lockedSeconds > 0) {
-        return jsonResponse(
-          { error: `Terlalu banyak percobaan autentikasi gagal. Tunggu ${lockedSeconds} detik.` },
-          429,
-          request,
-          env,
-          { 'Retry-After': String(lockedSeconds) }
-        );
-      }
-      if (!(await isAuthorized(request, env))) {
-        await recordAuthFailure(ipHash, env);
-        return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
       }
 
       let body;
@@ -1668,20 +1975,9 @@ export default {
 
     // 6. Hapus Catatan (Editor Room Only)
     if (path.startsWith('/api/notes/') && request.method === 'DELETE') {
-      const ipHash = await getHashedClientIp(request, env);
-      const lockedSeconds = await checkAuthLockout(ipHash, env);
-      if (lockedSeconds > 0) {
-        return jsonResponse(
-          { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
-          429,
-          request,
-          env,
-          { 'Retry-After': String(lockedSeconds) }
-        );
-      }
-      if (!(await isAuthorized(request, env))) {
-        await recordAuthFailure(ipHash, env);
-        return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
       }
       const slug = decodeURIComponent(path.replace('/api/notes/', '')).trim().toLowerCase();
       if (!isValidSlug(slug)) {
@@ -1702,20 +1998,9 @@ export default {
 
     // 7. Upload Gambar WebP Base64 ke D1 (Editor Room Only)
     if (path === '/api/images' && request.method === 'POST') {
-      const ipHash = await getHashedClientIp(request, env);
-      const lockedSeconds = await checkAuthLockout(ipHash, env);
-      if (lockedSeconds > 0) {
-        return jsonResponse(
-          { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
-          429,
-          request,
-          env,
-          { 'Retry-After': String(lockedSeconds) }
-        );
-      }
-      if (!(await isAuthorized(request, env))) {
-        await recordAuthFailure(ipHash, env);
-        return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
       }
 
       let body;
@@ -1803,20 +2088,9 @@ export default {
 
     // 8b. Hapus Gambar Lama dari D1 (Editor Room Only)
     if (path.startsWith('/api/images/') && request.method === 'DELETE') {
-      const ipHash = await getHashedClientIp(request, env);
-      const lockedSeconds = await checkAuthLockout(ipHash, env);
-      if (lockedSeconds > 0) {
-        return jsonResponse(
-          { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
-          429,
-          request,
-          env,
-          { 'Retry-After': String(lockedSeconds) }
-        );
-      }
-      if (!(await isAuthorized(request, env))) {
-        await recordAuthFailure(ipHash, env);
-        return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
       }
       const rawId = decodeURIComponent(path.replace('/api/images/', '')).trim();
       if (!/^[a-zA-Z0-9._-]+$/.test(rawId)) {
@@ -1845,22 +2119,9 @@ export default {
 
     // 10. Statistik Pengunjung & Crawler (Editor Room Only)
     if (path === '/api/stats' && request.method === 'GET') {
-      const ipHash = await getHashedClientIp(request, env);
-      const lockedSeconds = await checkAuthLockout(ipHash, env);
-      if (lockedSeconds > 0) {
-        return jsonResponse(
-          { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
-          429,
-          request,
-          env,
-          { 'Retry-After': String(lockedSeconds), 'Cache-Control': 'no-store' }
-        );
-      }
-      if (!(await isAuthorized(request, env))) {
-        await recordAuthFailure(ipHash, env);
-        return jsonResponse({ error: 'Unauthorized' }, 401, request, env, {
-          'Cache-Control': 'no-store',
-        });
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
       }
 
       const totals = await env.DB.prepare(
@@ -1991,22 +2252,9 @@ export default {
     }
 
     if (path === '/api/config' && request.method === 'POST') {
-      const ipHash = await getHashedClientIp(request, env);
-      const lockedSeconds = await checkAuthLockout(ipHash, env);
-      if (lockedSeconds > 0) {
-        return jsonResponse(
-          { error: `Akses dibatasi sementara (${lockedSeconds} detik).` },
-          429,
-          request,
-          env,
-          { 'Retry-After': String(lockedSeconds), 'Cache-Control': 'no-store' }
-        );
-      }
-      if (!(await isAuthorized(request, env))) {
-        await recordAuthFailure(ipHash, env);
-        return jsonResponse({ error: 'Unauthorized' }, 401, request, env, {
-          'Cache-Control': 'no-store',
-        });
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) {
+        return authCheck.response;
       }
 
       let body;
