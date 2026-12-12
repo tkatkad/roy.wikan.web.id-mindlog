@@ -1,18 +1,21 @@
-import { ArrowLeft, ArrowRight, Check, Copy, Edit3, Lock, Share2, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Edit3, Lock, Share2, ZoomIn } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isManualAdsGloballyReady, normalizeManualAdsConfig } from '../lib/adsense';
 import { isEnglishLang, normalizeSiteLanguage } from '../lib/i18n';
 import {
+  extractPublicExcerpt,
   extractPublicImages,
   injectTocAnchorsAndCollect,
   pickBestFeaturedImage,
   renderSafeMarkdownHtml,
   sanitizeBodyHeadingsH1,
   splitContentSegments,
-  splitHtmlForMidArticleAd,
+  splitHtmlForMidArticleInsertions,
   type ArticleTocItem,
   type MeasuredImageCandidate,
+  type MidArticleChunk,
 } from '../lib/markdown';
+import { pickRelatedNotes } from '../lib/relatedNotes';
 import {
   buildNoteHref,
   buildNotePublicUrl,
@@ -25,6 +28,7 @@ import type { DevLogConfig, Note, SiteLanguage } from '../types/note';
 import { AdSenseSlot } from './AdSenseSlot';
 import { ArticleTocCard } from './ArticleTocCard';
 import { ImageLightbox, type LightboxImageItem } from './ImageLightbox';
+import { InlineRelatedNotesBox } from './InlineRelatedNotesBox';
 import { LockedBlockCard } from './LockedBlockCard';
 import { ShareBar } from './ShareBar';
 
@@ -208,7 +212,25 @@ export function NoteDetailView({
     [config.adsense.manualAds]
   );
 
-  const { renderedSegments, tocItems } = useMemo(() => {
+  const { prevNote, nextNote, rankedRelatedPool, inlineRelatedNotes } = useMemo(() => {
+    const idx = allPublishedNotes.findIndex((n) => n.slug === note.slug);
+    const prev = idx > 0 ? allPublishedNotes[idx - 1] : null;
+    const next = idx >= 0 && idx < allPublishedNotes.length - 1 ? allPublishedNotes[idx + 1] : null;
+
+    const inlineRelated = pickRelatedNotes(note, allPublishedNotes, 2, {
+      fillWithRecentIfSparse: true,
+    });
+    const pool = pickRelatedNotes(note, allPublishedNotes, 5);
+
+    return {
+      prevNote: prev,
+      nextNote: next,
+      rankedRelatedPool: pool,
+      inlineRelatedNotes: inlineRelated,
+    };
+  }, [allPublishedNotes, note]);
+
+  const { renderedSegments, tocItems, hasInlineRelatedBox } = useMemo(() => {
     const usedIds = new Set<string>();
     const collectedToc: ArticleTocItem[] = [];
 
@@ -217,8 +239,8 @@ export function NoteDetailView({
         return {
           seg,
           html: '',
-          split: null as { beforeHtml: string; afterHtml: string } | null,
-          insertMidAdAfter: false,
+          chunks: null as MidArticleChunk[] | null,
+          insertAfterType: null as 'related' | 'midAd' | null,
         };
       }
       const safeHtml = renderSafeMarkdownHtml(seg.content);
@@ -229,8 +251,8 @@ export function NoteDetailView({
       return {
         seg,
         html: anchored.html,
-        split: null as { beforeHtml: string; afterHtml: string } | null,
-        insertMidAdAfter: false,
+        chunks: null as MidArticleChunk[] | null,
+        insertAfterType: null as 'related' | 'midAd' | null,
       };
     });
 
@@ -239,8 +261,18 @@ export function NoteDetailView({
       manualAdsCfg.midArticle.enabled &&
       Boolean(manualAdsCfg.midArticle.slotId || manualAdsCfg.midArticle.customHtml?.trim());
 
-    if (!wantMidAd) {
-      return { renderedSegments: base, tocItems: collectedToc };
+    const totalPublicWords = base
+      .filter((item) => item.seg.type === 'markdown')
+      .map((item) => item.seg.content)
+      .join(' ')
+      .split(/\s+/)
+      .filter(Boolean).length;
+
+    const wantInlineRelated =
+      inlineRelatedNotes.length > 0 && (totalPublicWords >= 80 || base.length >= 2);
+
+    if (!wantMidAd && !wantInlineRelated) {
+      return { renderedSegments: base, tocItems: collectedToc, hasInlineRelatedBox: false };
     }
 
     let bestIdx = -1;
@@ -253,27 +285,69 @@ export function NoteDetailView({
     }
 
     if (bestIdx >= 0) {
-      const splitResult = splitHtmlForMidArticleAd(base[bestIdx].html);
-      if (splitResult) {
-        base[bestIdx].split = splitResult;
-        return { renderedSegments: base, tocItems: collectedToc };
+      const splitChunks = splitHtmlForMidArticleInsertions(base[bestIdx].html, {
+        wantInlineRelated,
+        wantMidAd,
+      });
+      if (splitChunks) {
+        base[bestIdx].chunks = splitChunks;
+        const hasInlineRelatedInChunks = splitChunks.some((c) => c.insertAfter === 'related');
+        const hasMidAdInChunks = splitChunks.some((c) => c.insertAfter === 'midAd');
+
+        if (wantMidAd && !hasMidAdInChunks) {
+          const otherMdIdx = base.findIndex(
+            (item, i) => i !== bestIdx && item.seg.type === 'markdown'
+          );
+          if (otherMdIdx >= 0 && totalPublicWords >= 120) {
+            base[otherMdIdx].insertAfterType = 'midAd';
+          }
+        }
+        if (wantInlineRelated && !hasInlineRelatedInChunks) {
+          const otherMdIdx = base.findIndex(
+            (item, i) => i !== bestIdx && item.seg.type === 'markdown' && !item.insertAfterType
+          );
+          if (otherMdIdx >= 0) {
+            base[otherMdIdx].insertAfterType = 'related';
+          }
+        }
+        const hasInlineNow =
+          hasInlineRelatedInChunks || base.some((item) => item.insertAfterType === 'related');
+        return { renderedSegments: base, tocItems: collectedToc, hasInlineRelatedBox: hasInlineNow };
       }
     }
 
     // Fallback untuk artikel yang memiliki beberapa segmen (misal Markdown + Locked Block)
-    const firstMdIdx = base.findIndex((item) => item.seg.type === 'markdown');
-    const totalPublicWords = base
-      .filter((item) => item.seg.type === 'markdown')
-      .map((item) => item.seg.content)
-      .join(' ')
-      .split(/\s+/)
-      .filter(Boolean).length;
-    if (firstMdIdx >= 0 && base.length >= 2 && totalPublicWords >= 120) {
-      base[firstMdIdx].insertMidAdAfter = true;
+    const mdIndices = base
+      .map((item, idx) => (item.seg.type === 'markdown' ? idx : -1))
+      .filter((idx) => idx >= 0);
+
+    if (mdIndices.length > 0 && base.length >= 2) {
+      if (wantInlineRelated) {
+        base[mdIndices[0]].insertAfterType = 'related';
+      }
+      if (wantMidAd && totalPublicWords >= 120) {
+        const adTargetIdx = mdIndices.length > 1 ? mdIndices[1] : mdIndices[0];
+        if (!base[adTargetIdx].insertAfterType) {
+          base[adTargetIdx].insertAfterType = 'midAd';
+        }
+      }
     }
 
-    return { renderedSegments: base, tocItems: collectedToc };
-  }, [segments, manualAdsReady, manualAdsCfg.midArticle]);
+    const hasInlineNow = base.some(
+      (item) =>
+        item.insertAfterType === 'related' ||
+        Boolean(item.chunks?.some((c) => c.insertAfter === 'related'))
+    );
+    return { renderedSegments: base, tocItems: collectedToc, hasInlineRelatedBox: hasInlineNow };
+  }, [segments, manualAdsReady, manualAdsCfg.midArticle, inlineRelatedNotes.length]);
+
+  const relatedNotes = useMemo(() => {
+    if (!hasInlineRelatedBox || inlineRelatedNotes.length === 0) {
+      return rankedRelatedPool.slice(0, 3);
+    }
+    const shownSlugs = new Set(inlineRelatedNotes.map((n) => n.slug));
+    return rankedRelatedPool.filter((n) => !shownSlugs.has(n.slug)).slice(0, 3);
+  }, [hasInlineRelatedBox, inlineRelatedNotes, rankedRelatedPool]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || tocItems.length === 0) return;
@@ -293,25 +367,7 @@ export function NoteDetailView({
     }
   }, [note.slug, tocItems]);
 
-  const { prevNote, nextNote, relatedNotes } = useMemo(() => {
-    const idx = allPublishedNotes.findIndex((n) => n.slug === note.slug);
-    const prev = idx > 0 ? allPublishedNotes[idx - 1] : null;
-    const next = idx >= 0 && idx < allPublishedNotes.length - 1 ? allPublishedNotes[idx + 1] : null;
-
-    const noteTags = new Set(note.tags);
-    const related = allPublishedNotes
-      .filter((n) => n.slug !== note.slug)
-      .map((candidate) => ({
-        note: candidate,
-        overlap: candidate.tags.filter((t) => noteTags.has(t)).length,
-      }))
-      .filter((item) => item.overlap > 0)
-      .sort((a, b) => b.overlap - a.overlap || b.note.updatedAt.localeCompare(a.note.updatedAt))
-      .slice(0, 3)
-      .map((item) => item.note);
-
-    return { prevNote: prev, nextNote: next, relatedNotes: related };
-  }, [allPublishedNotes, note]);
+  // prevNote, nextNote, relatedNotes, dan inlineRelatedNotes dihitung di atas sebelum renderedSegments
 
   const publicShareUrl = useMemo(() => {
     const base =
@@ -541,9 +597,9 @@ export function NoteDetailView({
                 isPublished={note.status === 'published'}
               />
 
-              {/* Segmented Content: Public Markdown + Encrypted Locked Blocks + Mid-Article In-Article Ad */}
+              {/* Segmented Content: Public Markdown + Encrypted Locked Blocks + Baca Juga + Mid-Article Ad */}
               <div className="space-y-2">
-                {renderedSegments.map(({ seg, html, split, insertMidAdAfter }, idx) => {
+                {renderedSegments.map(({ seg, html, chunks, insertAfterType }, idx) => {
                   if (seg.type === 'locked' && seg.lockedBlock) {
                     return (
                       <LockedBlockCard
@@ -553,23 +609,33 @@ export function NoteDetailView({
                       />
                     );
                   }
-                  if (split) {
+                  if (chunks && chunks.length > 0) {
                     return (
                       <div key={`md-split-${idx}`} className="space-y-2">
-                        <div
-                          className="devlog-prose devlog-article-prose"
-                          dangerouslySetInnerHTML={{ __html: split.beforeHtml }}
-                        />
-                        <AdSenseSlot
-                          config={config}
-                          placement="midArticle"
-                          noteSlug={note.slug}
-                          isPublished={note.status === 'published'}
-                        />
-                        <div
-                          className="devlog-prose devlog-article-prose"
-                          dangerouslySetInnerHTML={{ __html: split.afterHtml }}
-                        />
+                        {chunks.map((chunk, chunkIdx) => (
+                          <div key={`chunk-${idx}-${chunkIdx}`} className="space-y-2">
+                            <div
+                              className="devlog-prose devlog-article-prose"
+                              dangerouslySetInnerHTML={{ __html: chunk.html }}
+                            />
+                            {chunk.insertAfter === 'related' && (
+                              <InlineRelatedNotesBox
+                                notes={inlineRelatedNotes}
+                                baseUrl={config.site.baseUrl}
+                                language={config.site.language}
+                                onOpenNote={onOpenNote}
+                              />
+                            )}
+                            {chunk.insertAfter === 'midAd' && (
+                              <AdSenseSlot
+                                config={config}
+                                placement="midArticle"
+                                noteSlug={note.slug}
+                                isPublished={note.status === 'published'}
+                              />
+                            )}
+                          </div>
+                        ))}
                       </div>
                     );
                   }
@@ -579,7 +645,15 @@ export function NoteDetailView({
                         className="devlog-prose devlog-article-prose"
                         dangerouslySetInnerHTML={{ __html: html }}
                       />
-                      {insertMidAdAfter && (
+                      {insertAfterType === 'related' && (
+                        <InlineRelatedNotesBox
+                          notes={inlineRelatedNotes}
+                          baseUrl={config.site.baseUrl}
+                          language={config.site.language}
+                          onOpenNote={onOpenNote}
+                        />
+                      )}
+                      {insertAfterType === 'midAd' && (
                         <AdSenseSlot
                           config={config}
                           placement="midArticle"
@@ -625,9 +699,9 @@ export function NoteDetailView({
               isPublished={note.status === 'published'}
             />
 
-            {/* Segmented Content: Public Markdown + Encrypted Locked Blocks + Mid-Article In-Article Ad */}
+            {/* Segmented Content: Public Markdown + Encrypted Locked Blocks + Baca Juga + Mid-Article Ad */}
             <div className="space-y-2">
-              {renderedSegments.map(({ seg, html, split, insertMidAdAfter }, idx) => {
+              {renderedSegments.map(({ seg, html, chunks, insertAfterType }, idx) => {
                 if (seg.type === 'locked' && seg.lockedBlock) {
                   return (
                     <LockedBlockCard
@@ -637,23 +711,33 @@ export function NoteDetailView({
                     />
                   );
                 }
-                if (split) {
+                if (chunks && chunks.length > 0) {
                   return (
                     <div key={`md-split-${idx}`} className="space-y-2">
-                      <div
-                        className="devlog-prose devlog-article-prose"
-                        dangerouslySetInnerHTML={{ __html: split.beforeHtml }}
-                      />
-                      <AdSenseSlot
-                        config={config}
-                        placement="midArticle"
-                        noteSlug={note.slug}
-                        isPublished={note.status === 'published'}
-                      />
-                      <div
-                        className="devlog-prose devlog-article-prose"
-                        dangerouslySetInnerHTML={{ __html: split.afterHtml }}
-                      />
+                      {chunks.map((chunk, chunkIdx) => (
+                        <div key={`chunk-${idx}-${chunkIdx}`} className="space-y-2">
+                          <div
+                            className="devlog-prose devlog-article-prose"
+                            dangerouslySetInnerHTML={{ __html: chunk.html }}
+                          />
+                          {chunk.insertAfter === 'related' && (
+                            <InlineRelatedNotesBox
+                              notes={inlineRelatedNotes}
+                              baseUrl={config.site.baseUrl}
+                              language={config.site.language}
+                              onOpenNote={onOpenNote}
+                            />
+                          )}
+                          {chunk.insertAfter === 'midAd' && (
+                            <AdSenseSlot
+                              config={config}
+                              placement="midArticle"
+                              noteSlug={note.slug}
+                              isPublished={note.status === 'published'}
+                            />
+                          )}
+                        </div>
+                      ))}
                     </div>
                   );
                 }
@@ -663,7 +747,15 @@ export function NoteDetailView({
                       className="devlog-prose devlog-article-prose"
                       dangerouslySetInnerHTML={{ __html: html }}
                     />
-                    {insertMidAdAfter && (
+                    {insertAfterType === 'related' && (
+                      <InlineRelatedNotesBox
+                        notes={inlineRelatedNotes}
+                        baseUrl={config.site.baseUrl}
+                        language={config.site.language}
+                        onOpenNote={onOpenNote}
+                      />
+                    )}
+                    {insertAfterType === 'midAd' && (
                       <AdSenseSlot
                         config={config}
                         placement="midArticle"
@@ -749,39 +841,59 @@ export function NoteDetailView({
         </nav>
       )}
 
-      {/* Related Notes by Tags */}
+      {/* Related Notes by Title & Topic */}
       {relatedNotes.length > 0 && (
         <section className="mt-10 pt-8 border-t border-slate-200 dark:border-slate-800">
-          <h2 className="text-base font-display font-bold text-slate-900 dark:text-slate-100 mb-4">
-            {en ? 'Related Notes by Topic' : 'Catatan Terkait Berdasarkan Topik'}
+          <h2 className="text-base sm:text-lg font-display font-bold text-slate-900 dark:text-slate-100 mb-4 leading-snug">
+            {en ? `Related Notes: ${note.title}` : `Catatan Terkait ${note.title}`}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {relatedNotes.map((rel) => (
-              <a
-                key={rel.slug}
-                href={buildNoteHref(rel.slug, config.site.baseUrl)}
-                onClick={(e) => {
-                  if (isPlainSpaClick(e)) {
-                    e.preventDefault();
-                    onOpenNote(rel.slug);
-                  }
-                }}
-                className="text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-blue-500/60 transition-colors flex flex-col justify-between"
-              >
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">
-                    {rel.tags.slice(0, 2).join(' · ')}
-                  </p>
-                  <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
-                    {rel.title}
-                  </h3>
-                </div>
-                <span className="mt-3 text-xs font-medium text-blue-600 dark:text-blue-400 inline-flex items-center gap-1">
-                  {en ? 'Read note' : 'Baca catatan'}
-                  <Copy className="w-3 h-3 hidden" />
-                </span>
-              </a>
-            ))}
+            {relatedNotes.map((rel) => {
+              const relSummary =
+                rel.summary?.trim() || extractPublicExcerpt(rel.contentMd, 135);
+              return (
+                <a
+                  key={rel.slug}
+                  href={buildNoteHref(rel.slug, config.site.baseUrl)}
+                  onClick={(e) => {
+                    if (isPlainSpaClick(e)) {
+                      e.preventDefault();
+                      onOpenNote(rel.slug);
+                    }
+                  }}
+                  className="group text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-[var(--ml-accent)] transition-colors flex flex-col justify-between"
+                >
+                  <div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-1.5 flex flex-wrap items-center gap-1">
+                      {rel.tags.length > 0 && (
+                        <span>
+                          {rel.tags
+                            .slice(0, 2)
+                            .map((t) => `#${t}`)
+                            .join(' · ')}
+                        </span>
+                      )}
+                      {rel.tags.length > 0 && <span aria-hidden="true">·</span>}
+                      <span>
+                        {rel.readingTimeMin} {en ? 'min read' : 'menit baca'}
+                      </span>
+                    </p>
+                    <h3 className="text-sm font-display font-bold text-slate-900 dark:text-slate-100 group-hover:text-[var(--ml-accent-text)] transition-colors line-clamp-2 leading-snug">
+                      {rel.title}
+                    </h3>
+                    {relSummary && (
+                      <p className="mt-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                        {relSummary}
+                      </p>
+                    )}
+                  </div>
+                  <span className="mt-3 text-xs font-semibold ml-accent-text inline-flex items-center gap-1">
+                    <span>{en ? 'Read note' : 'Baca catatan'}</span>
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </a>
+              );
+            })}
           </div>
         </section>
       )}

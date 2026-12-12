@@ -1332,18 +1332,8 @@ export function buildParentMenuPaletteColors(
       return hsl.l >= 16 && hsl.l <= 82 && hsl.s >= 14;
     });
 
-  // Slot 2 (Editor Tulis): secondary color or distinct chromatic color from palette
-  let slot2Raw = harmonized.secondary;
-  if (!isDistinctFromExisting(slot2Raw, [slot1Raw])) {
-    const poolPick = chromaticPool.find((c) => isDistinctFromExisting(c, [slot1Raw]));
-    slot2Raw =
-      poolPick ||
-      hslToHex({
-        h: (primaryHsl.h + 44) % 360,
-        s: Math.max(54, Math.min(82, primaryHsl.s || 65)),
-        l: bgMode === 'dark' ? 42 : 38,
-      });
-  }
+  // Slot 2 (Tulis Baru): always semantic green regardless of active theme
+  const slot2Raw = '#15803d';
 
   // Slot 3 (Statistik): third distinct chromatic color from palette or harmonious split-complement
   const poolSlot3 = chromaticPool.find((c) => isDistinctFromExisting(c, [slot1Raw, slot2Raw]));

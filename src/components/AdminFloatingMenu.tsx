@@ -179,10 +179,10 @@ export function AdminFloatingMenu({
             ? 'Edit Note'
             : 'Edit Catatan'
           : en
-          ? 'Compose'
-          : 'Editor Tulis',
-        shortLabel: isEditingNote ? (en ? 'Edit' : 'Sunting') : en ? 'Write' : 'Tulis',
-        microLabel: isEditingNote ? (en ? 'Edit' : 'Edit') : en ? 'Write' : 'Tulis',
+          ? 'Write New'
+          : 'Tulis Baru',
+        shortLabel: isEditingNote ? (en ? 'Edit' : 'Sunting') : en ? 'Write New' : 'Tulis Baru',
+        microLabel: isEditingNote ? (en ? 'Edit' : 'Edit') : en ? 'New' : 'Tulis Baru',
         subtitle: isEditingNote
           ? en
             ? 'Editing selected article'

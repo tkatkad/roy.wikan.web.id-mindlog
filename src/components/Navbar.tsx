@@ -2,6 +2,7 @@ import {
   ALargeSmall,
   Check,
   Edit3,
+  LogOut,
   Menu,
   Minus,
   RefreshCw,
@@ -65,6 +66,7 @@ interface NavbarProps {
   onHeaderSaveNote?: () => void;
   onHeaderQuickCompose?: () => void;
   onHeaderQuickConfig?: () => void;
+  onLogout?: () => void;
 }
 
 export function Navbar({
@@ -94,6 +96,7 @@ export function Navbar({
   onHeaderSaveNote,
   onHeaderQuickCompose,
   onHeaderQuickConfig,
+  onLogout,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const en = isEnglishLang(language);
@@ -216,105 +219,143 @@ export function Navbar({
           </div>
 
           {activeRoute === 'admin' && isAuthenticated ? (
-            adminTab === 'settings' ? (
-              <button
-                type="button"
-                disabled={isSavingConfig}
-                onClick={() => {
-                  setMobileOpen(false);
-                  onHeaderSaveConfig?.();
-                }}
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)] ${
-                  configJustSaved
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'ml-cta-btn'
-                }`}
-              >
-                {isSavingConfig ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : configJustSaved ? (
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Save className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {isSavingConfig
-                    ? en
-                      ? 'Saving...'
-                      : 'Menyimpan...'
-                    : configJustSaved
-                    ? en
-                      ? 'Saved!'
-                      : 'Tersimpan!'
-                    : 'Save Config'}
-                </span>
-              </button>
-            ) : adminTab === 'editor' ? (
-              <button
-                type="button"
-                disabled={isSavingNote}
-                onClick={() => {
-                  setMobileOpen(false);
-                  onHeaderSaveNote?.();
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg ml-cta-btn transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)]"
-              >
-                {isSavingNote ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Save className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {isSavingNote
-                    ? en
-                      ? 'Saving...'
-                      : 'Menyimpan...'
-                    : editorNoteStatus === 'draft'
-                    ? en
-                      ? 'Save Draft'
-                      : 'Simpan Draft'
-                    : en
-                    ? 'Save & Publish'
-                    : 'Simpan & Terbitkan'}
-                </span>
-              </button>
-            ) : (
-              <div className="inline-flex items-center gap-1.5 shrink-0">
+            <div className="inline-flex items-center gap-1.5 shrink-0">
+              {adminTab === 'settings' ? (
+                <button
+                  type="button"
+                  disabled={isSavingConfig}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onHeaderSaveConfig?.();
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)] ${
+                    configJustSaved
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'ml-cta-btn'
+                  }`}
+                >
+                  {isSavingConfig ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : configJustSaved ? (
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {isSavingConfig
+                      ? en
+                        ? 'Saving...'
+                        : 'Menyimpan...'
+                      : configJustSaved
+                      ? en
+                        ? 'Saved!'
+                        : 'Tersimpan!'
+                      : 'Save Config'}
+                  </span>
+                </button>
+              ) : adminTab === 'editor' ? (
+                <button
+                  type="button"
+                  disabled={isSavingNote}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onHeaderSaveNote?.();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg ml-cta-btn transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)]"
+                >
+                  {isSavingNote ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {isSavingNote
+                      ? en
+                        ? 'Saving...'
+                        : 'Menyimpan...'
+                      : editorNoteStatus === 'draft'
+                      ? en
+                        ? 'Save Draft'
+                        : 'Simpan Draft'
+                      : en
+                      ? 'Save & Publish'
+                      : 'Simpan & Terbitkan'}
+                  </span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      onHeaderQuickCompose?.();
+                    }}
+                    title={en ? 'Write New' : 'Tulis Baru'}
+                    className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg bg-[#15803d] hover:bg-[#166534] text-white transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{en ? 'Write New' : 'Tulis Baru'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      onHeaderQuickConfig?.();
+                    }}
+                    aria-label={en ? 'Config' : 'Config'}
+                    title={en ? 'Config' : 'Config'}
+                    className="inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)]"
+                  >
+                    <Settings className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Config</span>
+                  </button>
+                </>
+              )}
+
+              {onLogout && (
                 <button
                   type="button"
                   onClick={() => {
                     setMobileOpen(false);
-                    onHeaderQuickCompose?.();
+                    onLogout();
                   }}
-                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg ml-cta-btn transition-colors whitespace-nowrap shrink-0 min-h-[36px] sm:min-h-[38px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)]"
+                  aria-label={en ? 'Sign Out' : 'Keluar'}
+                  title={en ? 'Sign Out' : 'Keluar'}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                 >
-                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{en ? 'Write' : 'Tulis'}</span>
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{en ? 'Sign Out' : 'Keluar'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    onHeaderQuickConfig?.();
-                  }}
-                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[36px] sm:min-h-[38px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)]"
-                >
-                  <Settings className="w-3.5 h-3.5 shrink-0" />
-                  <span>Config</span>
-                </button>
-              </div>
-            )
+              )}
+            </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenAdmin();
-              }}
-              className="hidden md:inline-flex items-center justify-center px-4 py-2 text-[12px] font-semibold rounded-lg ml-cta-btn transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)]"
-            >
-              Editor Room
-            </button>
+            <div className="inline-flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onOpenAdmin();
+                }}
+                className="hidden md:inline-flex items-center justify-center px-4 py-2 text-[12px] font-semibold rounded-lg ml-cta-btn transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ml-accent)]"
+              >
+                Editor Room
+              </button>
+              {isAuthenticated && onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onLogout();
+                  }}
+                  aria-label={en ? 'Sign Out' : 'Keluar'}
+                  title={en ? 'Sign Out' : 'Keluar'}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{en ? 'Sign Out' : 'Keluar'}</span>
+                </button>
+              )}
+            </div>
           )}
 
           <button

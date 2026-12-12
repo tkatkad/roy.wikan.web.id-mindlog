@@ -16,11 +16,9 @@ import {
   LayoutList,
   LayoutTemplate,
   Lock,
-  LogOut,
   Megaphone,
   Moon,
   Palette,
-  Plus,
   RefreshCw,
   Search,
   Settings,
@@ -119,7 +117,6 @@ interface AdminDashboardProps {
   onThemeModeChanged: (mode: ThemeBackgroundMode) => void;
   onOpenNotePublic: (slug: string) => void;
   onOpenLegalPage: (page: LegalPageId) => void;
-  onLogout: () => void;
 }
 type AdminNotesPerPageOption = 5 | 10 | 20 | 50 | 'all';
 
@@ -167,7 +164,6 @@ export function AdminDashboard({
   onThemeModeChanged,
   onOpenNotePublic,
   onOpenLegalPage,
-  onLogout,
 }: AdminDashboardProps) {
   const [internalTab, setInternalTab] = useState<AdminTab>(initialEditNote ? 'editor' : 'notes');
   const tab = controlledTab ?? internalTab;
@@ -1553,41 +1549,16 @@ export function AdminDashboard({
   return (
     <main ref={dashboardTopRef} className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 scroll-mt-20">
       {/* Workspace Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Editor Room · {storage.getActiveBackendLabel()}
-            {session.githubUser ? ` · @${session.githubUser}` : ''}
-          </p>
-          <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white mt-0.5">
-            {en
-              ? `Editorial Workspace & Settings — ${config.site.title}`
-              : `Ruang Editorial & Pengaturan ${config.site.title}`}
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setEditingNote(null);
-              setTab('editor');
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg ml-cta-btn transition-opacity min-h-[40px]"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{en ? 'New Note' : 'Catatan Baru'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px]"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>{en ? 'Sign Out' : 'Keluar'}</span>
-          </button>
-        </div>
+      <div className="pb-6 mb-6 border-b border-slate-200 dark:border-slate-800">
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          Editor Room · {storage.getActiveBackendLabel()}
+          {session.githubUser ? ` · @${session.githubUser}` : ''}
+        </p>
+        <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white mt-0.5">
+          {en
+            ? `Editorial Workspace & Settings — ${config.site.title}`
+            : `Ruang Editorial & Pengaturan ${config.site.title}`}
+        </h1>
       </div>
 
       {/* Parent Navigation Menus — Compact Responsive & Sticky Floating Auto-Hide */}
@@ -1595,10 +1566,13 @@ export function AdminDashboard({
         tab={tab}
         onSelectTab={(nextTab) => {
           if (nextTab === 'notes') setImportModalOpen(false);
+          if (nextTab === 'editor' && tab !== 'editor') {
+            setEditingNote(null);
+          }
           setTab(nextTab);
         }}
         notesCount={notes.length}
-        isEditingNote={Boolean(editingNote)}
+        isEditingNote={tab === 'editor' && Boolean(editingNote)}
         en={en}
         paletteColors={parentMenuPalette}
       />
@@ -1988,23 +1962,33 @@ export function AdminDashboard({
                             : 'Internal data check untuk mendeteksi & memperbaiki H1 ganda (#, ===, <h1>) pada artikel terbit'
                         }
                         className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold tracking-wide rounded-lg border transition-colors min-h-[40px] ${
-                          bodyH1Audit.totalAffectedCount > 0
-                            ? h1AuditPanelOpen
-                              ? 'border-amber-500 bg-amber-600 text-white'
-                              : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
-                            : h1AuditPanelOpen
-                            ? 'border-emerald-500 bg-emerald-600 text-white'
-                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          h1AuditPanelOpen
+                            ? 'border-red-600 bg-red-600 hover:bg-red-700 text-white shadow-sm'
+                            : bodyH1Audit.totalAffectedCount > 0
+                            ? 'border-red-300 dark:border-red-700 bg-red-100 dark:bg-red-950/60 text-red-900 dark:text-red-200 hover:bg-red-200/80 dark:hover:bg-red-900/70'
+                            : 'border-red-200 dark:border-red-800/80 bg-red-50 dark:bg-red-950/35 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50'
                         }`}
                       >
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                         <span>{en ? 'H1 Check' : 'Cek H1'}</span>
                         {bodyH1Audit.totalAffectedCount > 0 ? (
-                          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-600 text-white tabular-nums">
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-bold rounded tabular-nums ${
+                              h1AuditPanelOpen
+                                ? 'bg-white/20 text-white'
+                                : 'bg-red-600 text-white'
+                            }`}
+                          >
                             {bodyH1Audit.totalAffectedCount}
                           </span>
                         ) : (
-                          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-bold rounded tabular-nums ${
+                              h1AuditPanelOpen
+                                ? 'bg-white/20 text-white'
+                                : 'bg-red-600/15 text-red-800 dark:bg-red-500/20 dark:text-red-200'
+                            }`}
+                          >
                             OK
                           </span>
                         )}
@@ -2563,7 +2547,7 @@ export function AdminDashboard({
             if (config.storageMode === 'github' && session.githubToken) {
               void storage.syncSeoFilesToGitHub(refreshedNotes).catch(() => {});
             }
-            setEditingNote(saved);
+            setEditingNote(null);
             setStatusMessage(
               en ? `Note "${saved.title}" saved.` : `Catatan "${saved.title}" berhasil disimpan.`
             );
