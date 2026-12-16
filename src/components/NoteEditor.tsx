@@ -3,8 +3,11 @@ import {
   AlignLeft,
   Bold,
   Calculator,
+  Check,
+  CheckCircle2,
   ClipboardPaste,
   Code2,
+  Copy,
   Cpu,
   Eye,
   FileText,
@@ -17,6 +20,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  ShoppingBag,
   SlidersHorizontal,
   Sparkles,
   Table,
@@ -38,10 +42,13 @@ import { compressImageToWebP } from '../lib/imageCompressor';
 import {
   RESERVED_SEO_SLUGS,
   buildLockedBlockMarkup,
+  buildShopeeBlockMarkup,
   buildWidgetBlockMarkup,
   calculateReadingTime,
   countLockedBlocks,
+  countShopeeBlocks,
   countWidgetBlocks,
+  extractMarkdownInsertionTargets,
   extractPublicExcerpt,
   extractPublicImages,
   inspectBodyHeadingsH1,
@@ -56,6 +63,17 @@ import {
   suggestSmartTagsFromContent,
   type MeasuredImageCandidate,
 } from '../lib/markdown';
+import {
+  DEFAULT_SHOPEE_CTA_EN,
+  DEFAULT_SHOPEE_CTA_ID,
+  normalizeShopeeRotatorConfig,
+  resolveShopeeManualBlockItem,
+  selectShopeeProductForPlacement,
+} from '../lib/shopeeAffiliate';
+import {
+  buildShopeeAnglePrompt,
+  generateShopeeAnglePresets,
+} from '../lib/shopeeAngleHelper';
 import {
   buildPocSeoArticleDraft,
   WIDGET_POC_PRESETS,
@@ -82,11 +100,14 @@ import type {
   DevLogConfig,
   Note,
   NoteStatus,
+  ShopeeProductItem,
+  ShopeeRotatorDisplayMode,
   SiteLanguage,
   VisibilityRuleMode,
 } from '../types/note';
 import { InteractiveWidgetCard } from './InteractiveWidgetCard';
 import { LockedBlockCard } from './LockedBlockCard';
+import { ShopeeAffiliateCard } from './ShopeeAffiliateCard';
 
 interface NoteEditorProps {
   initialNote?: Note | null;
@@ -278,6 +299,26 @@ export function NoteEditor({
     start: number;
     end: number;
   } | null>(null);
+
+  // Manual Shopee Affiliate Insertion Modal State (___sh___ & :::sh{...}:::)
+  const [shopeeModalOpen, setShopeeModalOpen] = useState(false);
+  const [shopeeBlockSyntax, setShopeeBlockSyntax] = useState<'simple' | 'structured'>('simple');
+  const [shopeeBlockProductId, setShopeeBlockProductId] = useState<string>('auto');
+  const [shopeeBlockMode, setShopeeBlockMode] = useState<ShopeeRotatorDisplayMode>('auto');
+  const [shopeeBlockHook, setShopeeBlockHook] = useState('');
+  const [shopeeBlockTitle, setShopeeBlockTitle] = useState('');
+  const [shopeeBlockDesc, setShopeeBlockDesc] = useState('');
+  const [shopeeBlockCta, setShopeeBlockCta] = useState('');
+  const [shopeeBlockBadge, setShopeeBlockBadge] = useState('');
+  const [shopeeSelectionRange, setShopeeSelectionRange] = useState<{
+    start: number;
+    end: number;
+  } | null>(null);
+  const [shopeeInsertTargetKey, setShopeeInsertTargetKey] = useState<string>('cursor');
+  const [shopeeAutoFallbackHook, setShopeeAutoFallbackHook] = useState<boolean>(true);
+  const [shopeePromptCopied, setShopeePromptCopied] = useState(false);
+  const [d1CatalogExtraItems, setD1CatalogExtraItems] = useState<ShopeeProductItem[] | null>(null);
+  const [loadingD1CatalogExtra, setLoadingD1CatalogExtra] = useState(false);
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -580,6 +621,259 @@ export function NoteEditor({
         ? 'Loaded complete SEO + AdSense PoC article with live interactive tool. Try changing inputs or downloading the .xlsx file right here!'
         : 'Artikel PoC SEO + AdSense lengkap beserta alat interaktif dimuat. Coba ubah angka atau klik download .xlsx langsung di Pratinjau ini!',
     });
+  };
+
+  const normalizedShopeeRotator = useMemo(() => {
+    const base = normalizeShopeeRotatorConfig(siteConfig?.shopeeRotator, siteConfig?.baseUrl);
+    if (!d1CatalogExtraItems || d1CatalogExtraItems.length === 0) {
+      return base;
+    }
+    const mergedMap = new Map<string, ShopeeProductItem>();
+    for (const it of d1CatalogExtraItems) mergedMap.set(it.id, it);
+    for (const it of base.items) {
+      if (!mergedMap.has(it.id)) mergedMap.set(it.id, it);
+    }
+    return {
+      ...base,
+      items: Array.from(mergedMap.values()),
+    };
+  }, [siteConfig?.shopeeRotator, siteConfig?.baseUrl, d1CatalogExtraItems]);
+
+  const activeShopeePool = useMemo(
+    () => normalizedShopeeRotator.items.filter((it) => it.enabled && Boolean(it.productUrl)),
+    [normalizedShopeeRotator.items]
+  );
+
+  const resolvePreviewShopeeProduct = (preferredId?: string): ShopeeProductItem => {
+    if (preferredId && preferredId !== 'auto') {
+      const resolved =
+        resolveShopeeManualBlockItem(normalizedShopeeRotator, preferredId) ||
+        normalizedShopeeRotator.items.find((it) => it.id === preferredId);
+      if (resolved) return resolved;
+    }
+    if (activeShopeePool.length > 0) {
+      const autoPicked = selectShopeeProductForPlacement(
+        normalizedShopeeRotator,
+        {
+          slug: slug || 'preview-draft',
+          title,
+          tags,
+          contentMd,
+        },
+        { placement: 'mid', advancePointer: false }
+      );
+      if (autoPicked) return autoPicked;
+      return activeShopeePool[0];
+    }
+    return {
+      id: 'sample-shopee',
+      enabled: true,
+      productUrl: 'https://shopee.co.id/Produk-Contoh-Shopee-i.123456.7890123',
+      title: en ? 'Sample Shopee Product (Add items in Menu 9)' : 'Contoh Produk Shopee (Tambah produk di Menu 9)',
+      description: en
+        ? 'Add Shopee products in Menu 9 (Shopee Affiliate) to pick real items here.'
+        : 'Tambahkan produk di Menu 9 (Shopee Affiliate) agar bisa dipilih langsung di sini.',
+      imageUrl: '',
+      targetTags: tags.slice(0, 3),
+      ctaLabel: en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID,
+      badge: '',
+      isFallbackGlobal: true,
+    };
+  };
+
+  const selectedShopeeBaseProduct = useMemo(
+    () => resolvePreviewShopeeProduct(shopeeBlockProductId),
+    [shopeeBlockProductId, activeShopeePool, normalizedShopeeRotator, slug, title, tags, contentMd, en]
+  );
+
+  const shopeeAnglePresets = useMemo(
+    () =>
+      generateShopeeAnglePresets({
+        articleTitle: title,
+        articleTags: tags,
+        product: selectedShopeeBaseProduct,
+        en,
+      }),
+    [title, tags, selectedShopeeBaseProduct, en]
+  );
+
+  const shopeePreviewResolvedItem: ShopeeProductItem = useMemo(
+    () => ({
+      ...selectedShopeeBaseProduct,
+      title: shopeeBlockTitle.trim() || selectedShopeeBaseProduct.title,
+      description:
+        shopeeBlockDesc.trim() !== ''
+          ? shopeeBlockDesc.trim()
+          : selectedShopeeBaseProduct.description,
+      ctaLabel: shopeeBlockCta.trim() || selectedShopeeBaseProduct.ctaLabel,
+      badge:
+        shopeeBlockBadge.trim() !== ''
+          ? shopeeBlockBadge.trim()
+          : selectedShopeeBaseProduct.badge,
+    }),
+    [
+      selectedShopeeBaseProduct,
+      shopeeBlockTitle,
+      shopeeBlockDesc,
+      shopeeBlockCta,
+      shopeeBlockBadge,
+    ]
+  );
+
+  const markdownInsertionTargets = useMemo(
+    () => extractMarkdownInsertionTargets(contentMd, en),
+    [contentMd, en]
+  );
+
+  const selectedShopeeInsertionTarget = useMemo(() => {
+    if (shopeeInsertTargetKey === 'cursor') return null;
+    return markdownInsertionTargets.find((t) => t.key === shopeeInsertTargetKey) || null;
+  }, [shopeeInsertTargetKey, markdownInsertionTargets]);
+
+  const effectiveShopeeHook = useMemo(() => {
+    const manualHook = shopeeBlockHook.trim();
+    if (manualHook) return manualHook;
+    if (shopeeAutoFallbackHook) {
+      return shopeeAnglePresets[0]?.hook || '';
+    }
+    return '';
+  }, [shopeeBlockHook, shopeeAutoFallbackHook, shopeeAnglePresets]);
+
+  const handleOpenShopeeModal = () => {
+    const el = textareaRef.current;
+    let selectedHook = '';
+    if (el) {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      setShopeeSelectionRange({ start, end });
+      const selectedText = contentMd.slice(start, end).replace(/\s+/g, ' ').trim();
+      if (selectedText && selectedText.length <= 240) {
+        selectedHook = selectedText;
+      }
+    } else {
+      setShopeeSelectionRange(null);
+    }
+    setShopeeBlockProductId((prev) =>
+      prev !== 'auto' && activeShopeePool.some((it) => it.id === prev) ? prev : 'auto'
+    );
+    setShopeeInsertTargetKey('cursor');
+    setShopeeBlockMode('auto');
+    setShopeeBlockHook(selectedHook);
+    setShopeeBlockTitle('');
+    setShopeeBlockDesc('');
+    setShopeeBlockCta('');
+    setShopeeBlockBadge('');
+    setShopeePromptCopied(false);
+    setShopeeModalOpen(true);
+
+    if (
+      storage.hasD1AdminSession &&
+      (normalizedShopeeRotator.catalogTotal ?? 0) > normalizedShopeeRotator.items.length &&
+      !d1CatalogExtraItems &&
+      !loadingD1CatalogExtra
+    ) {
+      setLoadingD1CatalogExtra(true);
+      storage
+        .listShopeeProductsD1({ page: 1, limit: 250 })
+        .then((res) => {
+          if (res.items.length > 0) {
+            setD1CatalogExtraItems(res.items);
+          }
+        })
+        .catch(() => {
+          // fallback ke Hot Pool 70
+        })
+        .finally(() => {
+          setLoadingD1CatalogExtra(false);
+        });
+    }
+  };
+
+  const shopeeSelectedNumberRef = useMemo(() => {
+    if (!shopeeBlockProductId || shopeeBlockProductId === 'auto') return undefined;
+    const idx = normalizedShopeeRotator.items.findIndex((it) => it.id === shopeeBlockProductId);
+    if (idx < 0) return shopeeBlockProductId;
+    const matchedItem = normalizedShopeeRotator.items[idx];
+    return `#${matchedItem?.catalogIndex || idx + 1}`;
+  }, [shopeeBlockProductId, normalizedShopeeRotator.items]);
+
+  const generatedShopeeMarkup = useMemo(
+    () =>
+      buildShopeeBlockMarkup({
+        id: shopeeBlockProductId === 'auto' ? undefined : shopeeBlockProductId,
+        simpleId: shopeeSelectedNumberRef,
+        syntax: shopeeBlockSyntax,
+        mode: shopeeBlockMode,
+        hook: effectiveShopeeHook,
+        title: shopeeBlockTitle,
+        desc: shopeeBlockDesc,
+        cta: shopeeBlockCta,
+        badge: shopeeBlockBadge,
+      }),
+    [
+      shopeeBlockProductId,
+      shopeeSelectedNumberRef,
+      shopeeBlockSyntax,
+      shopeeBlockMode,
+      effectiveShopeeHook,
+      shopeeBlockTitle,
+      shopeeBlockDesc,
+      shopeeBlockCta,
+      shopeeBlockBadge,
+    ]
+  );
+
+  const handleInsertShopeeBlock = () => {
+    if (selectedShopeeInsertionTarget) {
+      const offset = Math.max(
+        0,
+        Math.min(selectedShopeeInsertionTarget.offset, contentMd.length)
+      );
+      const beforeClean = contentMd.slice(0, offset).replace(/\n+$/, '');
+      const afterClean = contentMd.slice(offset).replace(/^\n+/, '');
+      const prefixSep = beforeClean ? '\n\n' : '';
+      const suffixSep = afterClean ? '\n\n' : '\n';
+      const nextContent = `${beforeClean}${prefixSep}${generatedShopeeMarkup}${suffixSep}${afterClean}`;
+      const caretStart = beforeClean.length + prefixSep.length;
+      const caretEnd = caretStart + generatedShopeeMarkup.length;
+      commitContentChange(nextContent, caretStart, caretEnd, { discrete: true });
+      restoreTextareaSelection(caretStart, caretEnd);
+      setShopeeModalOpen(false);
+      setFeedback({
+        type: 'info',
+        text: en
+          ? `Inserted Shopee Affiliate block at "${selectedShopeeInsertionTarget.label}". Automatic mid-article rotation is paused to avoid duplicates.`
+          : `Blok afiliasi disisipkan pada "${selectedShopeeInsertionTarget.label}". Slot mid otomatis dinonaktifkan agar tidak tampil ganda.`,
+      });
+      return;
+    }
+
+    const markup = `\n${generatedShopeeMarkup}\n`;
+    insertAtCursor(markup, shopeeSelectionRange || undefined);
+    setShopeeModalOpen(false);
+    setFeedback({
+      type: 'info',
+      text: en
+        ? 'Manual Shopee Affiliate block inserted at cursor. Automatic mid-article rotation is automatically suppressed on this post to prevent duplicates.'
+        : 'Blok Shopee Affiliate manual disisipkan di posisi kursor. Slot mid otomatis akan dinonaktifkan pada artikel ini agar tidak tampil ganda.',
+    });
+  };
+
+  const handleCopyShopeeAnglePrompt = async () => {
+    const prompt = buildShopeeAnglePrompt({
+      articleTitle: title,
+      articleTags: tags,
+      articleExcerpt: summary.trim() || extractPublicExcerpt(contentMd, 260),
+      product: selectedShopeeBaseProduct,
+      en,
+    });
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setShopeePromptCopied(true);
+      window.setTimeout(() => setShopeePromptCopied(false), 2600);
+    } catch {
+      // ignore
+    }
   };
 
   const liveFormatResult = useMemo(
@@ -1228,6 +1522,46 @@ export function NoteEditor({
     () => splitContentSegments(sanitizeBodyHeadingsH1(contentMd, title).contentMd),
     [contentMd, title]
   );
+
+  const detectedShopeeBlocks = useMemo(() => {
+    const blocks: Array<{
+      index: number;
+      productTitle: string;
+      usedFallbackProduct: boolean;
+      hookSummary: string;
+      ctaLabel: string;
+      variant: 'auto' | 'card' | 'link';
+    }> = [];
+    for (const seg of previewSegments) {
+      if (seg.type !== 'shopee' || !seg.shopeeBlock) continue;
+      const b = seg.shopeeBlock;
+      const explicitMatch =
+        b.id && b.id !== 'auto'
+          ? resolveShopeeManualBlockItem(normalizedShopeeRotator, b.id) ||
+            normalizedShopeeRotator.items.find((it) => it.id === b.id)
+          : undefined;
+      const base = explicitMatch || resolvePreviewShopeeProduct(b.id);
+      const usedFallbackProduct = Boolean(b.id && b.id !== 'auto' && !explicitMatch);
+      const resolvedTitle = b.title || base.title;
+      const resolvedCta = b.cta || base.ctaLabel;
+      const hookSummary = b.hook
+        ? b.hook.length > 56
+          ? `${b.hook.slice(0, 55).trimEnd()}…`
+          : b.hook
+        : en
+        ? 'Default card copy'
+        : 'Copywriting bawaan produk';
+      blocks.push({
+        index: blocks.length + 1,
+        productTitle: resolvedTitle,
+        usedFallbackProduct,
+        hookSummary,
+        ctaLabel: resolvedCta,
+        variant: b.mode === 'card' || b.mode === 'link' ? b.mode : 'auto',
+      });
+    }
+    return blocks;
+  }, [previewSegments, normalizedShopeeRotator, activeShopeePool, slug, title, tags, contentMd, en]);
 
   const inheritedVisibility = useMemo(
     () =>
@@ -2003,6 +2337,21 @@ export function NoteEditor({
               <span>{en ? 'Interactive Tool (PoC)' : 'Widget Alat JS (PoC)'}</span>
             </button>
 
+            {/* Tombol Sisipkan Kartu Shopee Affiliate Kontekstual (:::shopee) */}
+            <button
+              type="button"
+              onClick={handleOpenShopeeModal}
+              title={
+                en
+                  ? 'Insert a contextual Shopee Affiliate card at the exact cursor position with per-article angle shifting'
+                  : 'Sisipkan kartu Shopee Affiliate tepat di posisi kursor dengan sudut pandang (angle shifting) khusus artikel ini'
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-orange-600 text-white hover:bg-orange-500 transition-colors whitespace-nowrap"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Shopee Affiliate</span>
+            </button>
+
             {/* Link ke Tahap 3 — Poles & Sunting Draf Artikel Hasil AI (khusus saat mengedit artikel yang sudah ada) */}
             {isEditing && onOpenStage3Polish && (
               <>
@@ -2175,6 +2524,62 @@ export function NoteEditor({
               }
               className="w-full p-4 sm:p-5 text-sm font-mono leading-relaxed bg-white dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 focus:outline-none resize-y min-h-[380px]"
             />
+            {detectedShopeeBlocks.length > 0 && (
+              <div className="px-4 py-2.5 border-t border-orange-200/80 dark:border-orange-900/50 bg-orange-50/70 dark:bg-orange-950/20 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-orange-950 dark:text-orange-100">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>
+                      {en
+                        ? `${detectedShopeeBlocks.length} Affiliate Block${detectedShopeeBlocks.length > 1 ? 's' : ''} Recognized`
+                        : `${detectedShopeeBlocks.length} Blok Afiliasi Terbaca Valid`}
+                    </span>
+                    <span className="text-[11px] font-normal text-slate-600 dark:text-slate-400">
+                      {activeShopeePool.length === 0
+                        ? en
+                          ? '— Add products in Menu 9 so readers see live cards'
+                          : '— Tambah produk di Menu 9 agar kartu tampil ke pembaca'
+                        : en
+                        ? '— Auto mid-article rotation paused to prevent duplicates'
+                        : '— Rotasi tengah otomatis dijeda agar tidak ganda'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditorTab('preview')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-orange-300 dark:border-orange-700 bg-white dark:bg-slate-900 text-orange-800 dark:text-orange-200 hover:bg-orange-100/70 dark:hover:bg-orange-900/40 transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{en ? 'View in Preview' : 'Lihat Kartu di Pratinjau'}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                  {detectedShopeeBlocks.map((blk) => (
+                    <div
+                      key={`detected-sh-${blk.index}`}
+                      className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-md border border-orange-200/80 dark:border-orange-900/40 bg-white/90 dark:bg-slate-900/70 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          #{blk.index} · {blk.productTitle}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {blk.hookSummary} · CTA: {blk.ctaLabel}
+                          {blk.usedFallbackProduct
+                            ? en
+                              ? ' (ID not found -> auto-match fallback)'
+                              : ' (ID tidak ditemukan -> fallback otomatis)'
+                            : ''}
+                        </div>
+                      </div>
+                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-orange-100 dark:bg-orange-950/60 text-[10px] font-mono text-orange-800 dark:text-orange-300 uppercase">
+                        {blk.variant}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
               <span>
                 {en
@@ -2183,8 +2588,8 @@ export function NoteEditor({
               </span>
               <span>
                 {en
-                  ? `${countLockedBlocks(contentMd)} locked · ${countWidgetBlocks(contentMd)} interactive widgets · Est. ${calculateReadingTime(contentMd)} min read`
-                  : `${countLockedBlocks(contentMd)} blok terkunci · ${countWidgetBlocks(contentMd)} widget interaktif · Estimasi ${calculateReadingTime(contentMd)} menit baca`}
+                  ? `${countLockedBlocks(contentMd)} locked · ${countWidgetBlocks(contentMd)} widgets · ${countShopeeBlocks(contentMd)} affiliate · Est. ${calculateReadingTime(contentMd)} min read`
+                  : `${countLockedBlocks(contentMd)} terkunci · ${countWidgetBlocks(contentMd)} widget · ${countShopeeBlocks(contentMd)} afiliasi · Estimasi ${calculateReadingTime(contentMd)} menit baca`}
               </span>
             </div>
           </div>
@@ -2210,6 +2615,34 @@ export function NoteEditor({
                       language={language}
                       isDark={isDark}
                     />
+                  ) : seg.type === 'shopee' && seg.shopeeBlock ? (
+                    (() => {
+                      const block = seg.shopeeBlock;
+                      const base = resolvePreviewShopeeProduct(block.id);
+                      const resolvedItem: ShopeeProductItem = {
+                        ...base,
+                        title: block.title || base.title,
+                        description: block.desc !== undefined ? block.desc : base.description,
+                        ctaLabel: block.cta || base.ctaLabel,
+                        badge: block.badge !== undefined ? block.badge : base.badge,
+                      };
+                      const variant =
+                        block.mode === 'card' || block.mode === 'link' ? block.mode : undefined;
+                      return (
+                        <div key={`prev-shopee-${idx}`} className="my-4">
+                          <ShopeeAffiliateCard
+                            item={resolvedItem}
+                            rotator={normalizedShopeeRotator}
+                            noteSlug={slug || 'preview-draft'}
+                            placement="mid"
+                            hookText={block.hook}
+                            variantOverride={variant}
+                            language={language}
+                            previewMode
+                          />
+                        </div>
+                      );
+                    })()
                   ) : (
                     <div
                       key={`prev-${idx}`}
@@ -2953,6 +3386,437 @@ export function NoteEditor({
                   {en ? 'Insert Widget into Article' : 'Sisipkan Widget ke Artikel'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Sisipkan Kartu Shopee Affiliate Kontekstual (___sh___) */}
+      {shopeeModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ShoppingBag className="w-5 h-5 text-orange-600 dark:text-orange-400" />
+                  <span>
+                    {en
+                      ? 'Insert Contextual Shopee Affiliate Card (___sh___)'
+                      : 'Sisipkan Kartu Shopee Affiliate Kontekstual (___sh___)'}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  {en
+                    ? 'Places an affiliate card at the exact golden spot in your article (for example right before a summary table) with per-article Angle Shifting copywriting. Automatically suppresses duplicate mid-article auto-rotation.'
+                    : 'Menempatkan kartu afiliasi tepat di titik emas artikel (misal sebelum tabel ringkasan atau setelah subjudul kunci) dengan copywriting Angle Shifting khusus artikel ini. Slot mid otomatis tidak akan tampil ganda.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShopeeModalOpen(false)}
+                aria-label={en ? 'Close' : 'Tutup'}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {(!normalizedShopeeRotator.enabled || activeShopeePool.length === 0) && (
+              <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>
+                  {activeShopeePool.length === 0
+                    ? en
+                      ? 'Your Shopee product pool is currently empty. You can still insert a ___sh___ block now, then add products in Menu 9 (Shopee Affiliate).'
+                      : 'Pool produk Shopee masih kosong. Anda tetap bisa menyisipkan blok ___sh___ sekarang, lalu tambahkan produk di Menu 9 (Shopee Affiliate).'
+                    : en
+                    ? 'Master Shopee Affiliate switch in Menu 9 is currently OFF — the block will render in this Editor Preview, and go live automatically once switched ON.'
+                    : 'Saklar utama Shopee Affiliate di Menu 9 sedang OFF — kartu tetap bisa dipratinjau di sini, dan otomatis tampil di publik begitu saklar diaktifkan.'}
+                </span>
+              </div>
+            )}
+
+            {/* 0. Pilih Titik Sisip di Artikel (Dropdown Berbasis Bagian / Heading) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {en
+                    ? 'Insertion Point in Article (Auto-Detected Sections)'
+                    : 'Titik Sisip di Artikel (Deteksi Bagian Otomatis)'}
+                </label>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {markdownInsertionTargets.length > 0
+                    ? en
+                      ? `${Math.round(markdownInsertionTargets.length / 2)} headings detected`
+                      : `${Math.round(markdownInsertionTargets.length / 2)} subjudul terdeteksi`
+                    : en
+                    ? 'Cursor placement active'
+                    : 'Mode posisi kursor aktif'}
+                </span>
+              </div>
+              <select
+                value={shopeeInsertTargetKey}
+                onChange={(e) => setShopeeInsertTargetKey(e.target.value)}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              >
+                <option value="cursor">
+                  {en
+                    ? 'At current cursor position in editor'
+                    : 'Di posisi kursor saat ini di editor'}
+                </option>
+                {markdownInsertionTargets.map((target) => (
+                  <option key={target.key} value={target.key}>
+                    {target.label} ({en ? `line ${target.lineNumber}` : `baris ${target.lineNumber}`})
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {selectedShopeeInsertionTarget
+                  ? en
+                    ? `Will insert cleanly around line ${selectedShopeeInsertionTarget.lineNumber} (${selectedShopeeInsertionTarget.label}) without breaking paragraphs.`
+                    : `Akan disisipkan rapi pada baris ${selectedShopeeInsertionTarget.lineNumber} (${selectedShopeeInsertionTarget.label}) tanpa memotong kalimat.`
+                  : markdownInsertionTargets.length === 0
+                  ? en
+                    ? 'Tip: Add ## Subheadings in your article to unlock one-click section placement in this dropdown.'
+                    : 'Tips: Tambahkan subjudul (## ...) di artikel agar pilihan "Setelah bagian / Sebelum" muncul otomatis di sini.'
+                  : en
+                  ? 'Tip: Pick "After section" or "Before" above to place cards right at golden spots (like before a summary or references) without scrolling.'
+                  : 'Tips: Pilih "Setelah bagian" atau "Sebelum" di atas untuk langsung menaruh kartu di titik emas (misal sebelum ringkasan atau referensi) tanpa mencari manual.'}
+              </p>
+            </div>
+
+            {/* 1. Pilih Produk, Gaya Kartu & Format Shortcode */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {en ? 'Target Product from Pool' : 'Pilih Produk dari Pool (Menu 9)'}
+                </label>
+                <select
+                  value={shopeeBlockProductId}
+                  onChange={(e) => setShopeeBlockProductId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                >
+                  <option value="auto">
+                    {en
+                      ? 'Auto-Match (Highest Score for This Article)'
+                      : 'Auto-Match (Pilih Produk Skor Tertinggi Otomatis)'}
+                  </option>
+                  {activeShopeePool.map((item) => {
+                    const idx = normalizedShopeeRotator.items.findIndex((it) => it.id === item.id);
+                    const num = item.catalogIndex || idx + 1;
+                    return (
+                      <option key={item.id} value={item.id}>
+                        #{num} — {item.title}
+                      </option>
+                    );
+                  })}
+                </select>
+                {loadingD1CatalogExtra && (
+                  <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                    {en ? 'Loading full D1 product catalog...' : 'Memuat katalog produk D1 lengkap...'}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {en ? 'Display Variant' : 'Gaya Tampilan'}
+                </label>
+                <select
+                  value={shopeeBlockMode}
+                  onChange={(e) => setShopeeBlockMode(e.target.value as ShopeeRotatorDisplayMode)}
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                >
+                  <option value="auto">{en ? 'Follow Global Setting' : 'Ikuti Pengaturan Global'}</option>
+                  <option value="card">{en ? 'Full Product Card' : 'Kartu Produk Lengkap'}</option>
+                  <option value="link">{en ? 'Compact Native Link Callout' : 'Link Callout Ringan (Native)'}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {en ? 'Shortcode Syntax' : 'Format Shortcode'}
+                </label>
+                <select
+                  value={shopeeBlockSyntax}
+                  onChange={(e) =>
+                    setShopeeBlockSyntax(e.target.value === 'structured' ? 'structured' : 'simple')
+                  }
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                >
+                  <option value="simple">
+                    {en ? 'Easy (___sh___)' : 'Mudah (___sh___)'}
+                  </option>
+                  <option value="structured">
+                    {en ? 'Advanced (:::sh{...}:::)' : 'Lanjutan (:::sh{...}:::)'}
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            {/* 2. Generator Angle Shifting (Growth Hack Copywriting) */}
+            <div className="rounded-xl border border-orange-200/90 dark:border-orange-900/60 bg-orange-50/70 dark:bg-orange-950/20 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-orange-900 dark:text-orange-200">
+                  <Sparkles className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
+                  <span>
+                    {en
+                      ? '1-Click Angle Shifting Copywriting Helper'
+                      : 'Asisten Angle Shifting 1-Klik (Sesuaikan Sudut Pandang Artikel)'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyShopeeAnglePrompt}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-orange-300 dark:border-orange-700 bg-white dark:bg-slate-950 text-orange-800 dark:text-orange-200 hover:bg-orange-100/70 transition-colors"
+                >
+                  {shopeePromptCopied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {shopeePromptCopied
+                      ? en
+                        ? 'AI Prompt Copied!'
+                        : 'Prompt AI Tersalin!'
+                      : en
+                      ? 'Copy AI Angle Prompt'
+                      : 'Salin Prompt AI Custom'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {shopeeAnglePresets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setShopeeBlockHook(preset.hook);
+                      setShopeeBlockDesc(preset.desc);
+                      setShopeeBlockCta(preset.cta);
+                      setShopeeBlockBadge(preset.badge);
+                    }}
+                    className="text-left p-2.5 rounded-lg border border-orange-200/80 dark:border-orange-900/50 bg-white dark:bg-slate-950 hover:border-orange-400 dark:hover:border-orange-600 transition-colors"
+                  >
+                    <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100">
+                      {preset.label}
+                    </div>
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400 line-clamp-2 mt-0.5">
+                      {preset.hook}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 3. Override Kontekstual Khusus Artikel Ini */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {en
+                    ? 'Contextual Hook / Lead-In Sentence (Optional, max 260 chars)'
+                    : 'Kalimat Pengantar / Hook Kontekstual (Opsional, maks 260 karakter)'}
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={260}
+                  value={shopeeBlockHook}
+                  onChange={(e) => setShopeeBlockHook(e.target.value)}
+                  placeholder={
+                    shopeeAutoFallbackHook && shopeeAnglePresets[0]?.hook
+                      ? en
+                        ? `Smart default active: "${shopeeAnglePresets[0].hook}"`
+                        : `Default cerdas aktif: "${shopeeAnglePresets[0].hook}"`
+                      : en
+                      ? 'e.g. Want to practice AI literacy at home during school break? Start with this practical guide:'
+                      : 'Misal: Ingin mulai melatih literasi AI di rumah bersama anak selama liburan sekolah? Pelajari panduan praktisnya di sini:'
+                  }
+                  className="w-full p-2.5 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                />
+                <label className="mt-1.5 inline-flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={shopeeAutoFallbackHook}
+                    onChange={(e) => setShopeeAutoFallbackHook(e.target.checked)}
+                    className="rounded border-slate-300 dark:border-slate-700 text-orange-600 focus:ring-orange-500"
+                  />
+                  <span>
+                    {en
+                      ? 'Smart default: auto-fill contextual topic hook when left empty'
+                      : 'Default cerdas: pakai kalimat pengantar bawaan topik jika kolom hook dikosongkan'}
+                  </span>
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {en
+                    ? 'Override Product Title (leave blank for master)'
+                    : 'Override Judul Produk (kosong = pakai master)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={shopeeBlockTitle}
+                  onChange={(e) => setShopeeBlockTitle(e.target.value)}
+                  placeholder={selectedShopeeBaseProduct.title}
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {en
+                      ? 'Override CTA Button (leave blank for master)'
+                      : 'Override Teks Tombol CTA (kosong = master)'}
+                  </label>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {shopeeBlockCta.length}/80
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={shopeeBlockCta}
+                  onChange={(e) => setShopeeBlockCta(e.target.value)}
+                  placeholder={
+                    selectedShopeeBaseProduct.ctaLabel ||
+                    (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID)
+                  }
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                />
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  {en ? 'Smart default when empty:' : 'Default aman jika kosong:'}{' '}
+                  <span className="font-medium text-slate-700 dark:text-slate-300">
+                    {selectedShopeeBaseProduct.ctaLabel ||
+                      (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID)}
+                  </span>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {en
+                    ? 'Override Short Description (leave blank for master)'
+                    : 'Override Deskripsi Singkat (kosong = master)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={400}
+                  value={shopeeBlockDesc}
+                  onChange={(e) => setShopeeBlockDesc(e.target.value)}
+                  placeholder={selectedShopeeBaseProduct.description || (en ? 'Optional benefit summary...' : 'Ringkasan manfaat produk...')}
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {en
+                    ? 'Override Transparency / Urgency Badge (optional)'
+                    : 'Override Label Badge (opsional, maks 32 kar)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={shopeeBlockBadge}
+                  onChange={(e) => setShopeeBlockBadge(e.target.value)}
+                  placeholder={
+                    selectedShopeeBaseProduct.badge ||
+                    normalizedShopeeRotator.defaultTransparencyLabel
+                  }
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            {/* 4. Pratinjau Kartu Langsung */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {en ? 'Live Card Preview' : 'Pratinjau Tampilan di Artikel'}
+              </div>
+              <ShopeeAffiliateCard
+                item={shopeePreviewResolvedItem}
+                rotator={normalizedShopeeRotator}
+                noteSlug={slug || 'preview-draft'}
+                placement="mid"
+                hookText={effectiveShopeeHook}
+                variantOverride={
+                  shopeeBlockMode === 'card' || shopeeBlockMode === 'link'
+                    ? shopeeBlockMode
+                    : undefined
+                }
+                language={language}
+                previewMode
+              />
+            </div>
+
+            {/* 5. Kode yang Dihasilkan & Contekan Ketik Manual ___sh___ */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {en ? 'Generated Shortcode' : 'Kode yang Akan Disisipkan'}
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {en
+                    ? 'Tip: plain ___ alone on a line stays a normal divider.'
+                    : 'Catatan: ___ saja di satu baris tetap menjadi garis pemisah biasa.'}
+                </span>
+              </div>
+              <pre className="text-xs font-mono text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 overflow-x-auto whitespace-pre-wrap break-words">
+                {generatedShopeeMarkup}
+              </pre>
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                <div>
+                  <code className="font-mono text-orange-700 dark:text-orange-300">___sh___</code>{' '}
+                  — {en ? 'Auto-pick best matching product' : 'Pilih otomatis produk paling cocok'}
+                </div>
+                <div>
+                  <code className="font-mono text-orange-700 dark:text-orange-300">___sh #1___</code>{' '}
+                  — {en ? 'Pick product #1 (or #keyword)' : 'Pilih produk #1 (atau #kata-kunci)'}
+                </div>
+                <div className="sm:col-span-2">
+                  <code className="font-mono text-orange-700 dark:text-orange-300">
+                    ___sh #1 | {en ? 'Intro hook sentence...' : 'Kalimat pengantar...'} |{' '}
+                    {en ? 'Button text' : 'Teks tombol'}___
+                  </code>{' '}
+                  — {en ? 'Custom hook & CTA in 1 line' : 'Hook & tombol CTA khusus dalam 1 baris'}
+                </div>
+              </div>
+            </div>
+
+            {/* Aksi Modal */}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShopeeModalOpen(false)}
+                className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                {en ? 'Cancel' : 'Batal'}
+              </button>
+              <button
+                type="button"
+                onClick={handleInsertShopeeBlock}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-orange-600 text-white hover:bg-orange-500 transition-colors"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>
+                  {shopeeBlockSyntax === 'simple'
+                    ? en
+                      ? 'Insert Affiliate Block (___sh___)'
+                      : 'Sisipkan Blok Afiliasi (___sh___)'
+                    : en
+                    ? 'Insert Affiliate Block (:::sh)'
+                    : 'Sisipkan Blok Afiliasi (:::sh)'}
+                </span>
+              </button>
             </div>
           </div>
         </div>

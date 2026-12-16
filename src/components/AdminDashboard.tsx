@@ -48,6 +48,7 @@ import {
   exportConfigJsContent,
   exportD1BootstrapConfigJsContent,
   formatFooterCopyright,
+  markRemoteConfigSynced,
   normalizeCommentsConfig,
   normalizeTagArchiveForceShowList,
   saveRuntimeConfigOverride,
@@ -127,6 +128,7 @@ import type {
   HeroTitleRotationInterval,
   Note,
   NoteStatus,
+  ShopeeRotatorConfig,
   SiteLanguage,
   StatsArchiveResponse,
   ThemeBackgroundMode,
@@ -1447,6 +1449,31 @@ export function AdminDashboard({
     onConfigChanged(saved);
     scheduleRemoteConfigSync(saved, Boolean(options?.immediateRemote));
   };
+
+  const handleSyncLocalShopeeSnapshot = useCallback(
+    (nextShopee: ShopeeRotatorConfig) => {
+      const baseCfg = latestConfigRef.current;
+      const updatedSite = {
+        ...baseCfg.site,
+        shopeeRotator: nextShopee,
+      };
+      const saved = saveRuntimeConfigOverride({
+        site: updatedSite,
+        adsense: baseCfg.adsense,
+      });
+      markRemoteConfigSynced({
+        site: saved.site,
+        adsense: saved.adsense,
+        comments: saved.comments,
+      });
+      setCfgDraft((prev) => ({
+        ...prev,
+        site: saved.site,
+      }));
+      onConfigChanged(saved);
+    },
+    [onConfigChanged]
+  );
 
   const handleChangeLanguage = (nextLang: SiteLanguage) => {
     const swapped = resolveLocalizedBoilerplate(cfgDraft, nextLang);
@@ -7084,9 +7111,13 @@ export function AdminDashboard({
                           >
                             <ShoppingBag className="w-3.5 h-3.5" />
                             <span>
-                              {en
-                                ? `Shopee Affiliate Rotator (${cfgDraft.site.shopeeRotator?.items.length || 0})`
-                                : `Shopee Affiliate Rotator (${cfgDraft.site.shopeeRotator?.items.length || 0})`}
+                              {(() => {
+                                const totalCount =
+                                  cfgDraft.site.shopeeRotator?.catalogTotal ||
+                                  cfgDraft.site.shopeeRotator?.items.length ||
+                                  0;
+                                return `Shopee Affiliate Rotator (${totalCount})`;
+                              })()}
                             </span>
                           </button>
                         </div>
@@ -7107,12 +7138,14 @@ export function AdminDashboard({
                         <ShopeeRotatorPanel
                           config={cfgDraft}
                           notes={notes}
+                          storage={storage}
                           onUpdateShopeeRotator={(nextShopee, immediateRemote) =>
                             handleLiveSiteAppearance(
                               { shopeeRotator: nextShopee },
                               { immediateRemote }
                             )
                           }
+                          onSyncShopeeSnapshot={handleSyncLocalShopeeSnapshot}
                         />
                       )}
                     </div>

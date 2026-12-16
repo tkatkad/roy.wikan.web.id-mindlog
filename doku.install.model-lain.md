@@ -49,7 +49,7 @@ Pada model ini, Anda tidak perlu membuat proyek Cloudflare Pages maupun membeli 
 1. **Siapkan Repo GitHub (Public):**
    - Fork repo Mind Log (pastikan berstatus **Public** agar GitHub Pages aktif).
 2. **Buat Database D1 & Deploy Worker:**
-   - Ikuti **Langkah 3 & Langkah 4** pada [`doku.install.cloudflare-d1.md`](./doku.install.cloudflare-d1.md) (buat `mindlog-db`, jalankan ke-7 tabel `schema.sql`, deploy `worker.js`, pasang binding `DB`, Secret `ADMIN_SECRET`, serta opsional `TURNSTILE_SECRET_KEY`).
+   - Ikuti **Langkah 3 & Langkah 4** pada [`doku.install.cloudflare-d1.md`](./doku.install.cloudflare-d1.md) (buat `mindlog-db`, jalankan ke-8 tabel `schema.sql`, deploy `worker.js`, pasang binding `DB`, Secret `ADMIN_SECRET`, serta opsional `TURNSTILE_SECRET_KEY`).
    - **Bagian Paling Penting (`ALLOWED_ORIGIN`):** Isi variabel `ALLOWED_ORIGIN` pada Worker dengan alamat **origin GitHub Pages Anda** (hanya skema + domain, **tanpa** nama repo dan tanpa `/` di akhir), contoh:
      `https://USERNAME_ANDA.github.io`
 3. **Edit Bootstrap `public/config.js` di Repo GitHub (Cukup Sekali):**

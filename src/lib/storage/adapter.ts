@@ -6,6 +6,7 @@ import type {
   CompressedImageResult,
   DevLogConfig,
   Note,
+  ShopeeProductItem,
   StatsArchiveEntry,
   StatsArchiveMonthlySummary,
   StatsArchiveResponse,
@@ -309,6 +310,14 @@ export class StorageAdapter {
       return Boolean(this.githubToken);
     }
     return true;
+  }
+
+  public get isD1StorageActive(): boolean {
+    return this.isD1Configured;
+  }
+
+  public get hasD1AdminSession(): boolean {
+    return this.isD1Configured && Boolean(this.d1Token);
   }
 
   // ---------------------------------------------------------------------------
@@ -744,6 +753,16 @@ export class StorageAdapter {
         };
       }
       const workerBase = cfg.d1.workerUrl.trim().replace(/\/+$/, '');
+      const compactSite =
+        cfg.site.shopeeRotator && Number(cfg.site.shopeeRotator.catalogTotal || 0) > 0
+          ? {
+              ...cfg.site,
+              shopeeRotator: {
+                ...cfg.site.shopeeRotator,
+                items: [],
+              },
+            }
+          : cfg.site;
       try {
         const res = await fetch(`${workerBase}/api/config`, {
           method: 'POST',
@@ -752,7 +771,7 @@ export class StorageAdapter {
             Authorization: `Bearer ${this.d1Token}`,
           },
           body: JSON.stringify({
-            site: cfg.site,
+            site: compactSite,
             adsense: cfg.adsense,
             comments: cfg.comments,
           }),
@@ -1929,6 +1948,433 @@ export class StorageAdapter {
       );
     }
     return { ok: Boolean(data.ok), reply: data.reply };
+  }
+
+  // ---------------------------------------------------------------------------
+  // SHOPEE AFFILIATE D1 CATALOG + HOT POOL 70 + PER-ARTICLE MATCH
+  // ---------------------------------------------------------------------------
+  async listShopeeProductsD1(options?: {
+    page?: number;
+    limit?: number;
+    q?: string;
+    exportAll?: boolean;
+  }): Promise<{
+    items: ShopeeProductItem[];
+    total: number;
+    filteredTotal: number;
+    activeCount: number;
+    fallbackCount: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    hotPoolItems: ShopeeProductItem[];
+    hotPoolStats: {
+      count: number;
+      limit: number;
+      popularNotesCount: number;
+      recentNotesCount: number;
+      builtAt: string | null;
+    } | null;
+  }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required to access the D1 Shopee catalog.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan untuk mengakses katalog Shopee D1.'
+      );
+    }
+    const params = new URLSearchParams();
+    if (options?.exportAll) {
+      params.set('export', 'all');
+    } else {
+      if (options?.page) params.set('page', String(options.page));
+      if (options?.limit) params.set('limit', String(options.limit));
+      if (options?.q?.trim()) params.set('q', options.q.trim());
+    }
+    const res = await fetch(
+      `${this.config.d1.workerUrl}/api/shopee/products?${params.toString()}`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.d1Token}`,
+        },
+        cache: 'no-store',
+      }
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      items?: ShopeeProductItem[];
+      total?: number;
+      filteredTotal?: number;
+      activeCount?: number;
+      fallbackCount?: number;
+      page?: number;
+      limit?: number;
+      totalPages?: number;
+      hotPoolItems?: ShopeeProductItem[];
+      hotPoolStats?: {
+        count: number;
+        limit: number;
+        popularNotesCount: number;
+        recentNotesCount: number;
+        builtAt: string | null;
+      } | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Failed to fetch D1 Shopee products.' : 'Gagal memuat katalog produk Shopee D1.')
+      );
+    }
+    return {
+      items: Array.isArray(data.items) ? data.items : [],
+      total: Number(data.total || 0),
+      filteredTotal: Number(data.filteredTotal || 0),
+      activeCount: Number(data.activeCount || 0),
+      fallbackCount: Number(data.fallbackCount || 0),
+      page: Number(data.page || 1),
+      limit: Number(data.limit || 25),
+      totalPages: Math.max(1, Number(data.totalPages || 1)),
+      hotPoolItems: Array.isArray(data.hotPoolItems) ? data.hotPoolItems : [],
+      hotPoolStats: data.hotPoolStats || null,
+    };
+  }
+
+  async saveShopeeProductsBulkD1(payload: {
+    mode: 'append' | 'replace' | 'upsert';
+    items: ShopeeProductItem[];
+    stripTrackingQueryParams?: boolean;
+    autoMarkEmptyTagAsFallbackGlobal?: boolean;
+  }): Promise<{
+    ok: boolean;
+    savedCount: number;
+    total: number;
+    activeCount: number;
+    hotPoolItems: ShopeeProductItem[];
+    hotPoolStats: {
+      count: number;
+      limit: number;
+      popularNotesCount: number;
+      recentNotesCount: number;
+      builtAt: string | null;
+    } | null;
+  }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan.'
+      );
+    }
+    const res = await fetch(`${this.config.d1.workerUrl}/api/shopee/products`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.d1Token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      savedCount?: number;
+      total?: number;
+      activeCount?: number;
+      hotPoolItems?: ShopeeProductItem[];
+      hotPoolStats?: {
+        count: number;
+        limit: number;
+        popularNotesCount: number;
+        recentNotesCount: number;
+        builtAt: string | null;
+      } | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Failed to save Shopee products to D1.' : 'Gagal menyimpan produk Shopee ke D1.')
+      );
+    }
+    return {
+      ok: Boolean(data.ok),
+      savedCount: Number(data.savedCount || 0),
+      total: Number(data.total || 0),
+      activeCount: Number(data.activeCount || 0),
+      hotPoolItems: Array.isArray(data.hotPoolItems) ? data.hotPoolItems : [],
+      hotPoolStats: data.hotPoolStats || null,
+    };
+  }
+
+  async updateShopeeProductD1(
+    id: string,
+    patch: Partial<ShopeeProductItem>,
+    options?: { stripTrackingQueryParams?: boolean; skipRebuild?: boolean }
+  ): Promise<{
+    ok: boolean;
+    item?: ShopeeProductItem;
+    hotPoolItems?: ShopeeProductItem[];
+    hotPoolStats?: {
+      count: number;
+      limit: number;
+      popularNotesCount: number;
+      recentNotesCount: number;
+      builtAt: string | null;
+    } | null;
+  }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan.'
+      );
+    }
+    const res = await fetch(
+      `${this.config.d1.workerUrl}/api/shopee/products/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.d1Token}`,
+        },
+        body: JSON.stringify({
+          item: patch,
+          stripTrackingQueryParams: options?.stripTrackingQueryParams !== false,
+          skipRebuild: Boolean(options?.skipRebuild),
+        }),
+      }
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      item?: ShopeeProductItem;
+      hotPoolItems?: ShopeeProductItem[];
+      hotPoolStats?: {
+        count: number;
+        limit: number;
+        popularNotesCount: number;
+        recentNotesCount: number;
+        builtAt: string | null;
+      } | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Failed to update Shopee product in D1.' : 'Gagal memperbarui produk Shopee di D1.')
+      );
+    }
+    return {
+      ok: Boolean(data.ok),
+      item: data.item,
+      hotPoolItems: Array.isArray(data.hotPoolItems) ? data.hotPoolItems : undefined,
+      hotPoolStats: data.hotPoolStats,
+    };
+  }
+
+  async deleteShopeeProductD1(idOrAll: string | 'ALL'): Promise<{
+    ok: boolean;
+    total: number;
+    activeCount: number;
+    hotPoolItems: ShopeeProductItem[];
+    hotPoolStats: {
+      count: number;
+      limit: number;
+      popularNotesCount: number;
+      recentNotesCount: number;
+      builtAt: string | null;
+    } | null;
+  }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan.'
+      );
+    }
+    const targetUrl =
+      idOrAll === 'ALL'
+        ? `${this.config.d1.workerUrl}/api/shopee/products?all=1`
+        : `${this.config.d1.workerUrl}/api/shopee/products/${encodeURIComponent(idOrAll)}`;
+    const res = await fetch(targetUrl, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${this.d1Token}`,
+      },
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      total?: number;
+      activeCount?: number;
+      hotPoolItems?: ShopeeProductItem[];
+      hotPoolStats?: {
+        count: number;
+        limit: number;
+        popularNotesCount: number;
+        recentNotesCount: number;
+        builtAt: string | null;
+      } | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Failed to delete Shopee product from D1.' : 'Gagal menghapus produk Shopee di D1.')
+      );
+    }
+    return {
+      ok: Boolean(data.ok),
+      total: Number(data.total || 0),
+      activeCount: Number(data.activeCount || 0),
+      hotPoolItems: Array.isArray(data.hotPoolItems) ? data.hotPoolItems : [],
+      hotPoolStats: data.hotPoolStats || null,
+    };
+  }
+
+  async rebuildShopeeHotPoolD1(): Promise<{
+    ok: boolean;
+    total: number;
+    activeCount: number;
+    hotPoolItems: ShopeeProductItem[];
+    hotPoolStats: {
+      count: number;
+      limit: number;
+      popularNotesCount: number;
+      recentNotesCount: number;
+      builtAt: string | null;
+    } | null;
+  }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan.'
+      );
+    }
+    const res = await fetch(`${this.config.d1.workerUrl}/api/shopee/rebuild-hot-pool`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.d1Token}`,
+      },
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      total?: number;
+      activeCount?: number;
+      hotPoolItems?: ShopeeProductItem[];
+      hotPoolStats?: {
+        count: number;
+        limit: number;
+        popularNotesCount: number;
+        recentNotesCount: number;
+        builtAt: string | null;
+      } | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en ? 'Failed to rebuild Shopee Hot Pool.' : 'Gagal memperbarui Hot Pool Shopee.')
+      );
+    }
+    return {
+      ok: Boolean(data.ok),
+      total: Number(data.total || 0),
+      activeCount: Number(data.activeCount || 0),
+      hotPoolItems: Array.isArray(data.hotPoolItems) ? data.hotPoolItems : [],
+      hotPoolStats: data.hotPoolStats || null,
+    };
+  }
+
+  async bootstrapShopeeCatalogD1(rebuildHotPool = true): Promise<{
+    ok: boolean;
+    table: string;
+    indexes: string[];
+    migratedLegacy: boolean;
+    total: number;
+    activeCount: number;
+    hotPoolItems: ShopeeProductItem[];
+    hotPoolStats: {
+      count: number;
+      limit: number;
+      popularNotesCount: number;
+      recentNotesCount: number;
+      builtAt: string | null;
+    } | null;
+  }> {
+    if (!this.isD1Configured || !this.d1Token) {
+      throw new Error(
+        this.en
+          ? 'Cloudflare D1 Worker & Admin Token are required.'
+          : 'Koneksi Cloudflare D1 Worker & Token Admin diperlukan.'
+      );
+    }
+    const res = await fetch(`${this.config.d1.workerUrl}/api/shopee/bootstrap`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.d1Token}`,
+      },
+      body: JSON.stringify({ rebuildHotPool }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      table?: string;
+      indexes?: string[];
+      migratedLegacy?: boolean;
+      total?: number;
+      activeCount?: number;
+      hotPoolItems?: ShopeeProductItem[];
+      hotPoolStats?: {
+        count: number;
+        limit: number;
+        popularNotesCount: number;
+        recentNotesCount: number;
+        builtAt: string | null;
+      } | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          (this.en
+            ? 'Failed to bootstrap shopee_products table in D1.'
+            : 'Gagal melakukan bootstrap tabel shopee_products di D1.')
+      );
+    }
+    return {
+      ok: Boolean(data.ok),
+      table: String(data.table || 'shopee_products'),
+      indexes: Array.isArray(data.indexes) ? data.indexes : [],
+      migratedLegacy: Boolean(data.migratedLegacy),
+      total: Number(data.total || 0),
+      activeCount: Number(data.activeCount || 0),
+      hotPoolItems: Array.isArray(data.hotPoolItems) ? data.hotPoolItems : [],
+      hotPoolStats: data.hotPoolStats || null,
+    };
+  }
+
+  async matchShopeeProductsForNoteD1(
+    slug: string,
+    refs: string[] = []
+  ): Promise<{ items: ShopeeProductItem[]; catalogTotal: number }> {
+    if (!this.isD1Configured) {
+      return { items: [], catalogTotal: 0 };
+    }
+    const params = new URLSearchParams();
+    if (slug) params.set('slug', slug);
+    if (refs.length > 0) params.set('refs', refs.slice(0, 12).join(','));
+    const res = await fetch(
+      `${this.config.d1.workerUrl}/api/shopee/match?${params.toString()}`
+    );
+    if (!res.ok) {
+      return { items: [], catalogTotal: 0 };
+    }
+    const data = (await res.json().catch(() => ({}))) as {
+      items?: ShopeeProductItem[];
+      catalogTotal?: number;
+    };
+    return {
+      items: Array.isArray(data.items) ? data.items : [],
+      catalogTotal: Number(data.catalogTotal || 0),
+    };
   }
 }
 

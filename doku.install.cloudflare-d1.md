@@ -60,14 +60,15 @@ Database D1 berfungsi menyimpan catatan publik, *draft*, blok gembok terenkripsi
 3. Setelah database dibuat, buka database `mindlog-db` → klik tab **Console**.
 4. Buka file `schema.sql` di repositori GitHub Anda, salin seluruh isi SQL-nya, lalu tempel ke kotak **Console** di Cloudflare D1.
 5. Klik **Execute**.
-6. Pastikan tidak ada error dan **ketujuh tabel** berikut terbentuk (cek di tab **Tables**):
+6. Pastikan tidak ada error dan **kedelapan tabel** berikut terbentuk (cek di tab **Tables**):
    - `notes` *(artikel, status, ringkasan, visibilitas per artikel, dan mode sampul)*
    - `images` *(aset gambar WebP terkompresi)*
    - `page_views` *(log kunjungan manusia & crawler bot real-time)*
    - `page_views_daily_archive` *(arsip agregat statistik harian > 30 hari agar kuota D1 tetap ringan)*
    - `auth_rate_limits` *(pembatas laju autentikasi Editor Room)*
-   - `site_config` *(menyimpan seluruh pengaturan tema, logo, hero, banner/Shopee rotator, custom script, komentar, & AdSense secara live)*
+   - `site_config` *(menyimpan seluruh pengaturan tema, logo, hero, banner rotator, konfigurasi global Shopee, custom script, komentar, AdSense, serta snapshot ringan `shopee_hot_pool` 70 item)*
    - `comments` *(komentar pembaca, balasan admin, status moderasi, & hasil SEO Value Gate)*
+   - `shopee_products` *(katalog produk Shopee Affiliate hingga 2.000 item yang terpisah dari `site_config` agar `GET /api/config` tetap ringan dengan Hot Pool 70 item + fallback `/api/shopee/match`)*
 
 ---
 
@@ -82,7 +83,7 @@ Worker bertindak sebagai API aman di depan database D1.
 5. Klik **Deploy** di pojok kanan atas untuk menyimpan kode Worker.
 6. Catat alamat URL Worker Anda (contoh: `https://mindlog-api.NAMA_AKUN.workers.dev`).
 
-> **Bagi Pengguna Upgrade dari Versi Lama:** Jika sebelumnya Anda sudah men-deploy `worker.js`, pastikan untuk menyalin ulang isi `worker.js` versi terbaru ke Cloudflare Worker agar endpoint `/api/config` menyimpan seluruh pengaturan terbaru (`heroArticleAd`, `shopeeRotator`, `customSnippets`, `comments`, `bannerRotator`, serta pengaturan Logo/Hero) dan tabel `comments` maupun `page_views_daily_archive` berjalan mulus.
+> **Bagi Pengguna Upgrade dari Versi Lama:** Jika sebelumnya Anda sudah men-deploy `worker.js`, cukup salin ulang isi `worker.js` versi terbaru ke Cloudflare Worker. Endpoint `/api/config` akan menyimpan seluruh pengaturan terbaru (`heroArticleAd`, `shopeeRotator`, `customSnippets`, `comments`, `bannerRotator`, serta pengaturan Logo/Hero), sementara tabel baru **`shopee_products`** beserta indeksnya (`idx_shopee_enabled_order` & `idx_shopee_sort_order`), `comments`, dan `page_views_daily_archive` otomatis ter-bootstrap oleh Worker saat diakses (atau bisa pula dijalankan lewat `schema.sql` di Console D1).
 
 ### Langkah 4B: Menghubungkan Binding D1 & Environment Variables ke Worker
 
@@ -179,7 +180,7 @@ window.DEVLOG_CONFIG = {
    - Mengunggah gambar yang otomatis dikompresi ke WebP dan disimpan di tabel `images` D1.
    - Memantau **Statistik Pengunjung Manusia & Crawler Bot** (beserta fitur **Arsip Harian** untuk menjaga efisiensi rows read D1) di tab **Statistik**.
    - Memoderasi komentar pembaca, membalas, menyematkan komentar, dan mengatur filter SEO/Turnstile di tab **Komentar**.
-   - Mengubah tema (20 palet), bahasa (`id-ID` / `en-US`), studio logo & font, gaya Hero, 10 slot Banner Rotator, Shopee Rotator, Custom Script, maupun data AdSense & Legal — seluruhnya otomatis tersimpan ke tabel **`site_config`** di D1 tanpa perlu commit `public/config.js` ke GitHub.
+   - Mengubah tema (20 palet), bahasa (`id-ID` / `en-US`), studio logo & font, gaya Hero, 10 slot Banner Rotator, **Shopee Rotator** (hingga **2.000 item katalog** di tabel `shopee_products` dengan **Hot Pool 70 item** otomatis berbasis 50 artikel terpopuler + 20 terbaru), Custom Script, maupun data AdSense & Legal — seluruhnya otomatis tersimpan ke database D1 tanpa perlu commit `public/config.js` ke GitHub.
 
 ---
 
@@ -231,5 +232,5 @@ Dengan domain kustom aktif di Cloudflare Pages + D1, website Anda sudah memenuhi
 | **Error CORS / `403 Origin tidak diizinkan`** | `ALLOWED_ORIGIN` di Worker tidak cocok dengan domain yang dibuka di browser. | Buka **Worker → Settings → Variables and Secrets → `ALLOWED_ORIGIN`**, pastikan berisi origin persis (misal `https://domainanda.com,https://nama-proyek.pages.dev`) tanpa `/` di akhir. |
 | **"Token Admin Worker ditolak oleh server Cloudflare"** | `ADMIN_SECRET` belum dibuat sebagai Secret, salah ketik, atau belum di-deploy ulang. | Periksa **Worker → Settings → Variables and Secrets**, pastikan ada Secret bernama persis `ADMIN_SECRET` dan klik Deploy jika diminta. |
 | **Terkena blokir `429 Too Many Requests` saat login** | Fitur anti-brute-force Worker mengunci IP selama 15 menit setelah 5x salah token. | Tunggu sesuai hitungan detik pada pesan error, lalu login ulang dengan token `ADMIN_SECRET` yang benar. |
-| **Error `DB is undefined` / `500` dari Worker** | Binding D1 `DB` belum terhubung ke Worker atau `schema.sql` belum dijalankan. | Cek **Worker → Settings → Bindings** (Variable name wajib `DB` mengarah ke `mindlog-db`) dan pastikan ketujuh tabel dari `schema.sql` (`notes`, `images`, `page_views`, `page_views_daily_archive`, `auth_rate_limits`, `site_config`, `comments`) sudah dibuat di Console D1. |
+| **Error `DB is undefined` / `500` dari Worker** | Binding D1 `DB` belum terhubung ke Worker atau `schema.sql` belum dijalankan. | Cek **Worker → Settings → Bindings** (Variable name wajib `DB` mengarah ke `mindlog-db`) dan pastikan kedelapan tabel dari `schema.sql` (`notes`, `images`, `page_views`, `page_views_daily_archive`, `auth_rate_limits`, `site_config`, `comments`, `shopee_products`) sudah dibuat di Console D1. |
 | **Gambar gagal diunggah ("melewati batas aman D1")** | Ukuran payload WebP melebihi batas aman row D1 (`550 KB`). | Kompresor bawaan mengecilkan gambar ke `< 450 KB`; untuk gambar beresolusi sangat ekstrem, perkecil dimensi atau *crop* gambar sebelum diunggah. |

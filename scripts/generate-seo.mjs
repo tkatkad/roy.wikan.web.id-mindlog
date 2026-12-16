@@ -36,7 +36,11 @@ function readDevlogConfig() {
 }
 
 function stripLockedMarkdown(md) {
-  return String(md || '').replace(/^:::locked[^\n]*\n[\s\S]*?^:::\s*$/gm, '');
+  return String(md || '')
+    .replace(/^:::(?:locked|widget|sh|tp|shopee)(?:\{[^}]*\})?\s*\n[\s\S]*?^(?::::)\s*$/gm, '')
+    .replace(/^:::(?:sh|tp|shopee)(?:\{[^}]*\})?\s*:::\s*$/gm, '')
+    .replace(/^_{3,}[ \t]*(?:sh|tp|shopee)(?=$|[\s:|{]|_{3,})[^\n]*_{3,}[ \t]*$/gim, '')
+    .replace(/^_{3,}[ \t]*(?:sh|tp|shopee)(?=$|[\s:|{])[^\n]*\n[\s\S]*?^(?::::|___+)[ \t]*$/gim, '');
 }
 
 function stripOuterQuotes(val) {

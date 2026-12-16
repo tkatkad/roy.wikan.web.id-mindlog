@@ -106,6 +106,61 @@ export function buildShopeeCollectorScript(options: {
     'function makeRow(url,title,desc,img){',
     'return [cl(url),cl(title),cl(desc),cl(img),kwFromTitle(title),CFG.cta,CFG.badge].join(" | ");',
     '}',
+    'function cleanLines(el){',
+    'var raw=(el&&(el.innerText||el.textContent))||"";',
+    'var ls=raw.split(/\\r?\\n+/).map(cl).filter(Boolean);',
+    'var out=[];',
+    'for(var i=0;i<ls.length;i++){',
+    'var cur=ls[i];',
+    'if(/^[-•*]/.test(cur))cur=cur.replace(/^[-•*]\\s*/,"");',
+    'if(!cur)continue;',
+    'if(out.length>0){',
+    'var prev=out[out.length-1];',
+    'if(!/[.!?,:;\\-—]$/.test(prev)&&prev.split(" ").length>=3){out[out.length-1]=prev+".";}',
+    '}',
+    'out.push(cur);',
+    '}',
+    'return out.join(" ");',
+    '}',
+    'function tidyDescText(s){',
+    'return cl(s).replace(/(?:\\s+#[a-z0-9_]+){2,}\\s*$/i,"").replace(/[=*~_]{3,}/g," ").replace(/\\s+([,.;!?])/g,"$1").replace(/\\s+/g," ").trim();',
+    '}',
+    'function cutNatural(s,max){',
+    'var t=cl(s);',
+    'if(t.length<=max)return t;',
+    'var sub=t.slice(0,max);',
+    'var minS=Math.floor(max*0.45);',
+    'var dot=Math.max(sub.lastIndexOf(". "),sub.lastIndexOf("! "),sub.lastIndexOf("? "));',
+    'if(dot>=minS)return sub.slice(0,dot+1).trim();',
+    'var sp=sub.lastIndexOf(" ");',
+    'if(sp>Math.floor(max*0.6))sub=sub.slice(0,sp);',
+    'return sub.replace(/[,;:\\-–—]+$/,"").trim()+"…";',
+    '}',
+    'function extractSingleDesc(ogD){',
+    'var root=document.querySelector(".product-detail,[data-sqe=\\"detail\\"],[class*=\\"product-detail\\"]")||document.body;',
+    'var target=null;',
+    'var hs=root.querySelectorAll("h1,h2,h3,h4,div,span,p");',
+    'for(var i=0;i<hs.length;i++){',
+    'var el=hs[i];',
+    'if(el.children&&el.children.length>2)continue;',
+    'var ht=cl(el.textContent);',
+    'if(/^(?:Deskripsi\\s*Produk|Product\\s*Description)$/i.test(ht)){',
+    'var sib=el.nextElementSibling;',
+    'if(sib&&cl(sib.textContent).length>=15){target=sib;break;}',
+    'if(el.parentElement&&el.parentElement.nextElementSibling&&cl(el.parentElement.nextElementSibling.textContent).length>=15){target=el.parentElement.nextElementSibling;break;}',
+    'if(el.parentElement&&cl(el.parentElement.textContent).length>ht.length+15){target=el.parentElement;break;}',
+    '}',
+    '}',
+    'if(!target&&root!==document.body)target=root;',
+    'var txt=target?cleanLines(target):"";',
+    'var dIdx=txt.search(/(?:Deskripsi\\s*Produk|Product\\s*Description)\\s*[:\\-–—]?\\s*/i);',
+    'if(dIdx>=0){txt=txt.slice(dIdx).replace(/^(?:Deskripsi\\s*Produk|Product\\s*Description)\\s*[:\\-–—]?\\s*/i,"");}',
+    'else if(/^(?:Spesifikasi\\s*Produk|Product\\s*Specifications)/i.test(txt)){txt="";}',
+    'txt=tidyDescText(txt);',
+    'if(txt.length>=20)return {text:txt,missingDesc:false};',
+    'var meta=cl(ogD||"").replace(/^Beli\\s+.+?di\\s+Shopee\\.?\\s*/i,"").replace(/^Ada\\s+Gratis\\s+Ongkir.*?\\.?\\s*/i,"");',
+    'return {text:tidyDescText(meta),missingDesc:true};',
+    '}',
     'function extract(){',
     'if(!isShopeeHost(location.hostname)){return {rows:[],err:CFG.en?"Open a Shopee page first (shopee.co.id / affiliate.shopee.co.id).":"Buka halaman Shopee terlebih dahulu (shopee.co.id / affiliate.shopee.co.id)."};}',
     'var isSingle=/-i\\.\\d+\\.\\d+/i.test(location.pathname)||/\\/product\\/\\d+\\/\\d+/i.test(location.pathname);',
@@ -115,12 +170,18 @@ export function buildShopeeCollectorScript(options: {
     'var ogT=(document.querySelector("meta[property=\\"og:title\\"]")||{}).content;',
     'var title=cleanTitle((h1&&h1.textContent)||ogT||document.title);',
     'var ogD=(document.querySelector("meta[property=\\"og:description\\"]")||document.querySelector("meta[name=\\"description\\"]")||{}).content;',
-    'var det=document.querySelector("[data-sqe=\\"detail\\"],.product-detail");',
-    'var desc=cl(ogD||(det&&det.textContent)||"").slice(0,180);',
+    'var brief=document.querySelector(".product-briefing,[data-sqe=\\"product-briefing\\"],[class*=\\"product-briefing\\"]")||document.body;',
+    'var briefTxt=cl(brief&&brief.textContent);',
+    'var spMatch=briefTxt.match(/Rp\\s?[0-9][0-9.,]{2,}/i);',
+    'var ssMatch=briefTxt.match(/[0-9][0-9.,]*\\s*(?:rb|k)?\\+?\\s*(?:terjual|sold)/i);',
+    'var dRes=extractSingleDesc(ogD);',
+    'var proofHead=[spMatch?spMatch[0].replace(/\\s+/g,""):"" , ssMatch?ssMatch[0]:""].filter(Boolean).join(" • ");',
+    'var combinedDesc=proofHead?(dRes.text?proofHead+" — "+dRes.text:proofHead):dRes.text;',
+    'var desc=cutNatural(combinedDesc,380);',
     'var ogI=(document.querySelector("meta[property=\\"og:image\\"]")||{}).content;',
     'var img=ogI?cu(ogI):pickBestImg(document);',
     'if(!u||!title)return {rows:[],err:CFG.en?"Could not detect product URL or title on this page.":"URL atau judul produk tidak terdeteksi di halaman ini."};',
-    'return {rows:[makeRow(u,title,desc,img)],err:""};',
+    'return {rows:[makeRow(u,title,desc,img)],err:"",warn:dRes.missingDesc?(CFG.en?"Scroll to Product Description and re-click for fuller copy.":"Scroll sampai bagian Deskripsi Produk lalu klik ulang agar deskripsi lengkap ikut terbawa."):""};',
     '}',
     'var links=document.querySelectorAll("a[href]");',
     'var seen={};var out=[];',
@@ -202,8 +263,9 @@ export function buildShopeeCollectorScript(options: {
     'if(res.err){st.style.color="#fca5a5";st.textContent=res.err;return;}',
     'copyTxt(ta.value,ta,function(ok){',
     'var cnt=res.rows.length;',
-    'st.style.color=ok?"#86efac":"#fde68a";',
-    'st.textContent=ok?(CFG.en?"Extracted "+cnt+" row(s) & copied to clipboard!":"Berhasil ambil "+cnt+" baris & otomatis tersalin ke clipboard!"):(CFG.en?"Extracted "+cnt+" row(s). Click Copy Rows below.":"Berhasil ambil "+cnt+" baris. Klik Salin Baris Ini di bawah.");',
+    'st.style.color=ok?(res.warn?"#fde68a":"#86efac"):"#fde68a";',
+    'var baseMsg=ok?(CFG.en?"Extracted "+cnt+" row(s) & copied to clipboard!":"Berhasil ambil "+cnt+" baris & otomatis tersalin ke clipboard!"):(CFG.en?"Extracted "+cnt+" row(s). Click Copy Rows below.":"Berhasil ambil "+cnt+" baris. Klik Salin Baris Ini di bawah.");',
+    'st.textContent=res.warn?baseMsg+" ("+res.warn+")":baseMsg;',
     '});',
     '})();',
   ].join('');
@@ -295,8 +357,8 @@ export function ShopeeBookmarkletBuilder({
             </h5>
             <p className="text-[11px] text-slate-600 dark:text-slate-300">
               {en
-                ? 'Extract 1 product page or multiple search/shop cards directly from your browser tab into 7-column pipe format.'
-                : 'Ambil 1 halaman produk atau banyak kartu sekaligus di halaman pencarian/toko/affiliate Shopee langsung dari tab browser Anda.'}
+                ? 'Extract 1 product page (price, sold proof, and full product detail) or multiple search/shop cards directly from your browser tab into 7-column pipe format.'
+                : 'Ambil 1 halaman produk (harga, jumlah terjual, dan detail produk lebih lengkap) atau banyak kartu sekaligus di halaman pencarian/toko Shopee langsung dari tab browser Anda.'}
             </p>
           </div>
         </div>
@@ -539,8 +601,8 @@ export function ShopeeBookmarkletBuilder({
                 <li>
                   <strong>{en ? 'Single Product Tab:' : 'Mode 1 Produk:'}</strong>{' '}
                   {en
-                    ? 'Open a Shopee product page and click the bookmark. A mini overlay copies 1 complete 7-column pipe row to your clipboard.'
-                    : 'Buka 1 halaman produk Shopee lalu klik bookmark. Panel mini muncul di kanan bawah dan 1 baris format pipa 7 kolom otomatis tersalin.'}
+                    ? 'Open a Shopee product page, scroll slightly until the Product Description section appears, and click the bookmark to capture price, sold count, and up to 380 chars of clean prose (the Specification table is skipped automatically).'
+                    : 'Buka 1 halaman produk Shopee, scroll sampai bagian Deskripsi Produk terlihat, lalu klik bookmark. Sistem otomatis melewati tabel Spesifikasi Produk dan mengambil harga, terjual, serta kalimat Deskripsi Produk secara rapi (maks 380 karakter).'}
                 </li>
                 <li>
                   <strong>{en ? 'Bulk Listing Page:' : 'Mode Massal 1 Halaman:'}</strong>{' '}

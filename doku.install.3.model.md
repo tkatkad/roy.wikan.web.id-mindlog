@@ -113,8 +113,8 @@ Cocok jika Anda menyimpan kode di GitHub, namun menginginkan **performa CDN Clou
 
 Pilih opsi ini jika Anda tidak ingin riwayat *commit* GitHub penuh oleh artikel/gambar, serta ingin mendapatkan **statistik crawler bot & arsip harian**, **komentar pembaca + Turnstile**, **Edge SSR Open Graph**, dan `/sitemap.xml` dinamis:
 
-1. **Buat Database D1:** Di Cloudflare Dashboard, buka **Storage & Databases** → **D1 SQL Database** → **Create** (beri nama `mindlog-db`). Masuk ke tab **Console**, tempel isi file `schema.sql` dari repo, lalu klik **Execute** (pastikan terbentuk **7 tabel**: `notes`, `images`, `page_views`, `page_views_daily_archive`, `auth_rate_limits`, `site_config`, dan `comments`).
-2. **Deploy Worker:** Buka **Workers & Pages** → **Create Worker** (beri nama `mindlog-api`) → **Deploy** → **Edit code**. Tempel seluruh isi file `worker.js` dari repo, lalu klik **Deploy**. *(Jika memperbarui dari versi lama, pastikan deploy ulang `worker.js` terbaru agar endpoint `/api/config` menyimpan seluruh pengaturan terbaru seperti `heroArticleAd`, `shopeeRotator`, `customSnippets`, `comments`, `bannerRotator`, serta endpoint komentar & arsip statistik).*
+1. **Buat Database D1:** Di Cloudflare Dashboard, buka **Storage & Databases** → **D1 SQL Database** → **Create** (beri nama `mindlog-db`). Masuk ke tab **Console**, tempel isi file `schema.sql` dari repo, lalu klik **Execute** (pastikan terbentuk **8 tabel**: `notes`, `images`, `page_views`, `page_views_daily_archive`, `auth_rate_limits`, `site_config`, `comments`, dan `shopee_products`).
+2. **Deploy Worker:** Buka **Workers & Pages** → **Create Worker** (beri nama `mindlog-api`) → **Deploy** → **Edit code**. Tempel seluruh isi file `worker.js` dari repo, lalu klik **Deploy**. *(Jika memperbarui dari versi lama, pastikan deploy ulang `worker.js` terbaru agar endpoint `/api/config` menyimpan seluruh pengaturan terbaru seperti `heroArticleAd`, `shopeeRotator`, `customSnippets`, `comments`, `bannerRotator`, serta endpoint komentar, arsip statistik, dan katalog Shopee `/api/shopee/*` + Hot Pool 70).*
 3. **Atur Binding & Secret Worker:**
    - Masuk ke **Settings** Worker → **Bindings** → **Add** → **D1 database**: isi Variable name `DB` dan pilih `mindlog-db`.
    - Masuk ke **Variables and Secrets** → **Add**:
@@ -151,7 +151,7 @@ Cocok jika Anda ingin **100% lepas dari GitHub** untuk operasional harian—kode
 
 Ikuti langkah pembuatan D1 dan Worker pada **Opsi 2B** di atas:
 
-1. Buat database D1 `mindlog-db` dan jalankan seluruh SQL di `schema.sql` (7 tabel).
+1. Buat database D1 `mindlog-db` dan jalankan seluruh SQL di `schema.sql` (8 tabel).
 2. Buat Worker `mindlog-api`, tempel kode `worker.js`, hubungkan binding `DB`, serta setel Secret `ADMIN_SECRET`, opsional `TURNSTILE_SECRET_KEY`, dan Variable `ALLOWED_ORIGIN`.
 3. Catat URL Worker Anda (`https://mindlog-api.namaanda.workers.dev`).
 

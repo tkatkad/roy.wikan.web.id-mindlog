@@ -2,7 +2,11 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCopy,
+  Copy,
+  Database,
   Eye,
   FileSpreadsheet,
   Link2,
@@ -13,13 +17,18 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isEnglishLang } from '../lib/i18n';
+import { extractPublicExcerpt } from '../lib/markdown';
+import { buildShopeeAnglePrompt } from '../lib/shopeeAngleHelper';
 import {
   DEFAULT_SHOPEE_CTA_EN,
   DEFAULT_SHOPEE_CTA_ID,
   DEFAULT_SHOPEE_TRANSPARENCY_EN,
   DEFAULT_SHOPEE_TRANSPARENCY_ID,
+  MAX_D1_SHOPEE_ITEMS,
+  MAX_SHOPEE_ITEMS,
+  SHOPEE_HOT_POOL_LIMIT,
   SHOPEE_MATCH_THRESHOLD,
   SHOPEE_REDIR_HOSTS,
   SHOPEE_ROTATOR_POINTER_KEY,
@@ -38,6 +47,7 @@ import {
   sanitizeShopeeSubIdPrefixInput,
   selectShopeeProductWithDiagnostics,
 } from '../lib/shopeeAffiliate';
+import type { StorageAdapter } from '../lib/storage/adapter';
 import type {
   DevLogConfig,
   Note,
@@ -50,10 +60,14 @@ import type {
 import { ShopeeAffiliateCard } from './ShopeeAffiliateCard';
 import { ShopeeBookmarkletBuilder } from './ShopeeBookmarkletBuilder';
 
+const ITEMS_PER_PAGE = 25;
+
 interface ShopeeRotatorPanelProps {
   config: DevLogConfig;
   notes: Note[];
+  storage?: StorageAdapter;
   onUpdateShopeeRotator: (next: ShopeeRotatorConfig, immediateRemote?: boolean) => void;
+  onSyncShopeeSnapshot?: (next: ShopeeRotatorConfig) => void;
 }
 
 const SAMPLE_BULK_TEXT_ID = `https://shopee.co.id/Mouse-Wireless-Ergonomis-Silent-Click-i.123456.7890123 | Mouse Wireless Silent Ergonomis | Nyaman dipakai kerja seharian tanpa bunyi klik berisik, baterai awet hingga 3 bulan. | https://down-id.img.susercontent.com/file/id-11134207-sample-mouse.webp | produktivitas, laptop, kerja | Cek Harga di Shopee | Pilihan Editor
@@ -67,13 +81,20 @@ https://shopee.co.id/A5-Hardcover-Grid-Notebook-i.998877.1122334 | A5 Hardcover 
 export function ShopeeRotatorPanel({
   config,
   notes,
+  storage,
   onUpdateShopeeRotator,
+  onSyncShopeeSnapshot,
 }: ShopeeRotatorPanelProps) {
   const en = isEnglishLang(config.site.language);
   const rotator = useMemo(
     () => normalizeShopeeRotatorConfig(config.site.shopeeRotator, config.site.baseUrl),
     [config.site.shopeeRotator, config.site.baseUrl]
   );
+  const isD1CatalogMode = Boolean(storage?.hasD1AdminSession);
+  const rotatorRef = useRef(rotator);
+  rotatorRef.current = rotator;
+  const onSyncSnapshotRef = useRef(onSyncShopeeSnapshot);
+  onSyncSnapshotRef.current = onSyncShopeeSnapshot;
 
   const autoDefaultSubIdPrefix = useMemo(
     () => buildDefaultShopeeSubIdPrefix(config.site.baseUrl),
@@ -86,6 +107,8 @@ export function ShopeeRotatorPanel({
     Array<{ line: number; reason: string; raw: string }>
   >([]);
   const [itemSearch, setItemSearch] = useState('');
+  const [debouncedItemSearch, setDebouncedItemSearch] = useState('');
+  const [itemPage, setItemPage] = useState(1);
   const [articleSearch, setArticleSearch] = useState('');
   const [subIdPrefixInput, setSubIdPrefixInput] = useState(rotator.subIdPrefix);
   const [minWordsInput, setMinWordsInput] = useState(String(rotator.minPublicWords));
@@ -99,6 +122,40 @@ export function ShopeeRotatorPanel({
   );
   const [simNoteSlug, setSimNoteSlug] = useState<string>('');
   const [copiedPipe, setCopiedPipe] = useState(false);
+  const [copiedAnglePrompt, setCopiedAnglePrompt] = useState(false);
+
+  const [d1Catalog, setD1Catalog] = useState<{
+    loading: boolean;
+    mutating: boolean;
+    rebuilding: boolean;
+    error: string | null;
+    items: ShopeeProductItem[];
+    total: number;
+    filteredTotal: number;
+    activeCount: number;
+    fallbackCount: number;
+    totalPages: number;
+    hotPoolCount: number;
+    popularNotesCount: number;
+    recentNotesCount: number;
+    builtAt: string | null;
+  }>(() => ({
+    loading: false,
+    mutating: false,
+    rebuilding: false,
+    error: null,
+    items: [],
+    total: rotator.catalogTotal ?? rotator.items.length,
+    filteredTotal: rotator.catalogTotal ?? rotator.items.length,
+    activeCount: rotator.items.filter((it) => it.enabled && it.productUrl).length,
+    fallbackCount: rotator.items.filter((it) => it.enabled && it.productUrl && it.isFallbackGlobal)
+      .length,
+    totalPages: 1,
+    hotPoolCount: rotator.items.length,
+    popularNotesCount: rotator.hotPoolPopularCount ?? 0,
+    recentNotesCount: rotator.hotPoolRecentCount ?? 0,
+    builtAt: rotator.hotPoolUpdatedAt ?? null,
+  }));
 
   useEffect(() => {
     setSubIdPrefixInput(rotator.subIdPrefix);
@@ -107,6 +164,108 @@ export function ShopeeRotatorPanel({
   useEffect(() => {
     setMinWordsInput(String(rotator.minPublicWords));
   }, [rotator.minPublicWords]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedItemSearch(itemSearch.trim());
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [itemSearch]);
+
+  useEffect(() => {
+    setItemPage(1);
+  }, [itemSearch]);
+
+  const applyHotPoolSnapshot = useCallback(
+    (
+      hotPoolItems: ShopeeProductItem[],
+      total: number,
+      hotPoolStats: {
+        count: number;
+        limit: number;
+        popularNotesCount: number;
+        recentNotesCount: number;
+        builtAt: string | null;
+      } | null
+    ) => {
+      if (!onSyncSnapshotRef.current) return;
+      const cur = rotatorRef.current;
+      const nextBuiltAt = hotPoolStats?.builtAt ?? cur.hotPoolUpdatedAt ?? null;
+      const nextPop = hotPoolStats?.popularNotesCount ?? cur.hotPoolPopularCount ?? 0;
+      const nextRec = hotPoolStats?.recentNotesCount ?? cur.hotPoolRecentCount ?? 0;
+      const sameMeta =
+        cur.catalogTotal === total &&
+        cur.items.length === hotPoolItems.length &&
+        cur.hotPoolUpdatedAt === (nextBuiltAt ?? undefined) &&
+        cur.hotPoolPopularCount === nextPop &&
+        cur.hotPoolRecentCount === nextRec;
+      if (sameMeta && hotPoolItems.every((it, idx) => cur.items[idx]?.id === it.id)) {
+        return;
+      }
+      onSyncSnapshotRef.current({
+        ...cur,
+        items: hotPoolItems,
+        catalogTotal: total,
+        hotPoolLimit: hotPoolStats?.limit ?? SHOPEE_HOT_POOL_LIMIT,
+        ...(nextBuiltAt ? { hotPoolUpdatedAt: nextBuiltAt } : {}),
+        hotPoolPopularCount: nextPop,
+        hotPoolRecentCount: nextRec,
+      });
+    },
+    []
+  );
+
+  const loadD1CatalogPage = useCallback(
+    async (targetPage: number, targetQuery: string, syncSnapshot = true) => {
+      if (!storage?.hasD1AdminSession) return;
+      setD1Catalog((prev) => ({ ...prev, loading: true, error: null }));
+      try {
+        const res = await storage.listShopeeProductsD1({
+          page: targetPage,
+          limit: ITEMS_PER_PAGE,
+          q: targetQuery,
+        });
+        setD1Catalog((prev) => ({
+          ...prev,
+          loading: false,
+          error: null,
+          items: res.items,
+          total: res.total,
+          filteredTotal: res.filteredTotal,
+          activeCount: res.activeCount,
+          fallbackCount: res.fallbackCount,
+          totalPages: res.totalPages,
+          hotPoolCount: res.hotPoolStats?.count ?? res.hotPoolItems.length,
+          popularNotesCount: res.hotPoolStats?.popularNotesCount ?? 0,
+          recentNotesCount: res.hotPoolStats?.recentNotesCount ?? 0,
+          builtAt: res.hotPoolStats?.builtAt ?? null,
+        }));
+        if (targetPage > res.totalPages) {
+          setItemPage(res.totalPages);
+        }
+        if (syncSnapshot) {
+          applyHotPoolSnapshot(res.hotPoolItems, res.total, res.hotPoolStats);
+        }
+      } catch (err) {
+        setD1Catalog((prev) => ({
+          ...prev,
+          loading: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : en
+              ? 'Failed to load D1 Shopee catalog.'
+              : 'Gagal memuat katalog Shopee D1.',
+        }));
+      }
+    },
+    [storage, en, applyHotPoolSnapshot]
+  );
+
+  useEffect(() => {
+    if (!isD1CatalogMode) return;
+    void loadD1CatalogPage(itemPage, debouncedItemSearch, true);
+  }, [isD1CatalogMode, itemPage, debouncedItemSearch, loadD1CatalogPage]);
 
   const publishedNotes = useMemo(
     () => notes.filter((n) => n.status === 'published'),
@@ -159,15 +318,23 @@ export function ShopeeRotatorPanel({
   }, [config, publishedNotes]);
 
   const activeItemsCount = useMemo(
-    () => rotator.items.filter((it) => it.enabled && it.productUrl).length,
-    [rotator.items]
+    () =>
+      isD1CatalogMode
+        ? d1Catalog.activeCount
+        : rotator.items.filter((it) => it.enabled && it.productUrl).length,
+    [isD1CatalogMode, d1Catalog.activeCount, rotator.items]
   );
 
   const fallbackGlobalCount = useMemo(
     () =>
-      rotator.items.filter((it) => it.enabled && it.productUrl && it.isFallbackGlobal).length,
-    [rotator.items]
+      isD1CatalogMode
+        ? d1Catalog.fallbackCount
+        : rotator.items.filter((it) => it.enabled && it.productUrl && it.isFallbackGlobal).length,
+    [isD1CatalogMode, d1Catalog.fallbackCount, rotator.items]
   );
+
+  const totalCatalogCount = isD1CatalogMode ? d1Catalog.total : rotator.items.length;
+  const maxCatalogCapacity = isD1CatalogMode ? MAX_D1_SHOPEE_ITEMS : MAX_SHOPEE_ITEMS;
 
   const bulkPreview = useMemo(
     () =>
@@ -199,7 +366,43 @@ export function ShopeeRotatorPanel({
     );
   };
 
-  const handleBulkImport = (mode: 'append' | 'replace') => {
+  const handleRebuildHotPool = async () => {
+    if (!storage?.hasD1AdminSession) return;
+    setD1Catalog((prev) => ({ ...prev, rebuilding: true, error: null }));
+    try {
+      const res = await storage.bootstrapShopeeCatalogD1(true);
+      setD1Catalog((prev) => ({
+        ...prev,
+        rebuilding: false,
+        total: res.total,
+        activeCount: res.activeCount,
+        hotPoolCount: res.hotPoolStats?.count ?? res.hotPoolItems.length,
+        popularNotesCount: res.hotPoolStats?.popularNotesCount ?? 0,
+        recentNotesCount: res.hotPoolStats?.recentNotesCount ?? 0,
+        builtAt: res.hotPoolStats?.builtAt ?? null,
+      }));
+      applyHotPoolSnapshot(res.hotPoolItems, res.total, res.hotPoolStats);
+      setBulkFeedback(
+        en
+          ? `D1 table "${res.table}" (${res.indexes.length} indexes) verified & Hot Pool rebuilt: ${res.hotPoolItems.length}/70 active items synced.`
+          : `Tabel D1 "${res.table}" (${res.indexes.length} indeks) & Hot Pool diperbarui: ${res.hotPoolItems.length}/70 produk prioritas disinkronkan.`
+      );
+      window.setTimeout(() => setBulkFeedback(null), 5000);
+    } catch (err) {
+      setD1Catalog((prev) => ({
+        ...prev,
+        rebuilding: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : en
+            ? 'Failed to bootstrap & rebuild Hot Pool.'
+            : 'Gagal melakukan bootstrap & pembaruan Hot Pool.',
+      }));
+    }
+  };
+
+  const handleBulkImport = async (mode: 'append' | 'replace') => {
     const parsed = parseShopeeBulkInput(bulkInput, {
       stripTrackingQueryParams: rotator.stripTrackingQueryParams,
       autoMarkEmptyTagAsFallbackGlobal: rotator.autoMarkEmptyTagAsFallbackGlobal,
@@ -216,10 +419,45 @@ export function ShopeeRotatorPanel({
       return;
     }
 
+    if (isD1CatalogMode && storage) {
+      setD1Catalog((prev) => ({ ...prev, mutating: true, error: null }));
+      try {
+        const res = await storage.saveShopeeProductsBulkD1({
+          mode,
+          items: parsed.items.slice(0, MAX_D1_SHOPEE_ITEMS),
+          stripTrackingQueryParams: rotator.stripTrackingQueryParams,
+          autoMarkEmptyTagAsFallbackGlobal: rotator.autoMarkEmptyTagAsFallbackGlobal,
+        });
+        applyHotPoolSnapshot(res.hotPoolItems, res.total, res.hotPoolStats);
+        setD1Catalog((prev) => ({ ...prev, mutating: false }));
+        setBulkInput('');
+        setItemPage(1);
+        await loadD1CatalogPage(1, debouncedItemSearch, false);
+        setBulkFeedback(
+          en
+            ? `${res.savedCount} products ${mode === 'replace' ? 'saved (replaced D1 catalog)' : 'added to D1 catalog'} · Hot Pool ${res.hotPoolItems.length}/70 updated.`
+            : `${res.savedCount} produk ${mode === 'replace' ? 'mengganti katalog D1' : 'ditambahkan ke katalog D1'} · Hot Pool ${res.hotPoolItems.length}/70 diperbarui.`
+        );
+        window.setTimeout(() => setBulkFeedback(null), 6000);
+      } catch (err) {
+        setD1Catalog((prev) => ({
+          ...prev,
+          mutating: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : en
+              ? 'Failed to import products into D1.'
+              : 'Gagal mengimpor produk ke D1.',
+        }));
+      }
+      return;
+    }
+
     const nextItems =
       mode === 'replace'
-        ? parsed.items
-        : [...rotator.items, ...parsed.items].slice(0, 300);
+        ? parsed.items.slice(0, MAX_SHOPEE_ITEMS)
+        : [...rotator.items, ...parsed.items].slice(0, MAX_SHOPEE_ITEMS);
 
     updateRotator({ items: nextItems }, true);
     setBulkInput('');
@@ -231,7 +469,7 @@ export function ShopeeRotatorPanel({
     window.setTimeout(() => setBulkFeedback(null), 6000);
   };
 
-  const handleAddSingleBlankItem = () => {
+  const handleAddSingleBlankItem = async () => {
     const nextItem: ShopeeProductItem = {
       id: `shp-${Date.now().toString(36)}`,
       enabled: true,
@@ -243,23 +481,173 @@ export function ShopeeRotatorPanel({
       ctaLabel: en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID,
       isFallbackGlobal: rotator.autoMarkEmptyTagAsFallbackGlobal,
     };
-    updateRotator({ items: [nextItem, ...rotator.items].slice(0, 300) }, false);
+
+    if (isD1CatalogMode && storage) {
+      setD1Catalog((prev) => ({ ...prev, mutating: true, error: null }));
+      try {
+        const res = await storage.saveShopeeProductsBulkD1({
+          mode: 'append',
+          items: [nextItem],
+          stripTrackingQueryParams: rotator.stripTrackingQueryParams,
+          autoMarkEmptyTagAsFallbackGlobal: rotator.autoMarkEmptyTagAsFallbackGlobal,
+        });
+        applyHotPoolSnapshot(res.hotPoolItems, res.total, res.hotPoolStats);
+        setD1Catalog((prev) => ({ ...prev, mutating: false }));
+        const targetPage = Math.max(1, Math.ceil(res.total / ITEMS_PER_PAGE));
+        setItemSearch('');
+        setItemPage(targetPage);
+        await loadD1CatalogPage(targetPage, '', false);
+      } catch (err) {
+        setD1Catalog((prev) => ({
+          ...prev,
+          mutating: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : en
+              ? 'Failed to add product to D1.'
+              : 'Gagal menambah produk ke D1.',
+        }));
+      }
+      return;
+    }
+
+    updateRotator({ items: [nextItem, ...rotator.items].slice(0, MAX_SHOPEE_ITEMS) }, false);
+    setItemPage(1);
+  };
+
+  const commitD1ItemPatch = async (item: ShopeeProductItem) => {
+    if (!isD1CatalogMode || !storage) return;
+    try {
+      const res = await storage.updateShopeeProductD1(item.id, item, {
+        stripTrackingQueryParams: rotator.stripTrackingQueryParams,
+      });
+      if (res.item) {
+        setD1Catalog((prev) => ({
+          ...prev,
+          items: prev.items.map((it) => (it.id === item.id ? { ...it, ...res.item } : it)),
+          hotPoolCount: res.hotPoolStats?.count ?? prev.hotPoolCount,
+          popularNotesCount: res.hotPoolStats?.popularNotesCount ?? prev.popularNotesCount,
+          recentNotesCount: res.hotPoolStats?.recentNotesCount ?? prev.recentNotesCount,
+          builtAt: res.hotPoolStats?.builtAt ?? prev.builtAt,
+        }));
+      }
+      if (res.hotPoolItems) {
+        applyHotPoolSnapshot(res.hotPoolItems, d1Catalog.total, res.hotPoolStats || null);
+      }
+    } catch (err) {
+      setD1Catalog((prev) => ({
+        ...prev,
+        error:
+          err instanceof Error
+            ? err.message
+            : en
+            ? 'Failed to update item in D1.'
+            : 'Gagal memperbarui item di D1.',
+      }));
+    }
   };
 
   const handleUpdateItem = (id: string, patch: Partial<ShopeeProductItem>, immediateRemote = false) => {
+    if (isD1CatalogMode) {
+      let updatedTarget: ShopeeProductItem | null = null;
+      setD1Catalog((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => {
+          if (item.id !== id) return item;
+          updatedTarget = { ...item, ...patch };
+          return updatedTarget;
+        }),
+      }));
+      if (immediateRemote && updatedTarget) {
+        void commitD1ItemPatch(updatedTarget);
+      }
+      return;
+    }
+
     const nextItems = rotator.items.map((item) =>
       item.id === id ? { ...item, ...patch } : item
     );
     updateRotator({ items: nextItems }, immediateRemote);
   };
 
-  const handleDeleteItem = (id: string) => {
+  const handleDeleteItem = async (id: string) => {
+    if (isD1CatalogMode && storage) {
+      setD1Catalog((prev) => ({ ...prev, mutating: true, error: null }));
+      try {
+        const res = await storage.deleteShopeeProductD1(id);
+        applyHotPoolSnapshot(res.hotPoolItems, res.total, res.hotPoolStats);
+        setD1Catalog((prev) => ({ ...prev, mutating: false }));
+        await loadD1CatalogPage(itemPage, debouncedItemSearch, false);
+      } catch (err) {
+        setD1Catalog((prev) => ({
+          ...prev,
+          mutating: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : en
+              ? 'Failed to delete product from D1.'
+              : 'Gagal menghapus produk dari D1.',
+        }));
+      }
+      return;
+    }
+
     const nextItems = rotator.items.filter((item) => item.id !== id);
     updateRotator({ items: nextItems }, true);
   };
 
+  const handleClearAllItems = async () => {
+    if (isD1CatalogMode && storage) {
+      setD1Catalog((prev) => ({ ...prev, mutating: true, error: null }));
+      try {
+        const res = await storage.deleteShopeeProductD1('ALL');
+        applyHotPoolSnapshot(res.hotPoolItems, 0, res.hotPoolStats);
+        setD1Catalog((prev) => ({
+          ...prev,
+          mutating: false,
+          items: [],
+          total: 0,
+          filteredTotal: 0,
+          activeCount: 0,
+          fallbackCount: 0,
+          totalPages: 1,
+          hotPoolCount: 0,
+        }));
+        setItemPage(1);
+      } catch (err) {
+        setD1Catalog((prev) => ({
+          ...prev,
+          mutating: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : en
+              ? 'Failed to clear D1 Shopee catalog.'
+              : 'Gagal mengosongkan katalog Shopee D1.',
+        }));
+      }
+      return;
+    }
+
+    updateRotator({ items: [] }, true);
+    setItemPage(1);
+  };
+
   const handleCopyPoolAsPipe = async () => {
-    const txt = exportShopeeItemsToPipeText(rotator.items);
+    let sourceItems = rotator.items;
+    if (isD1CatalogMode && storage && d1Catalog.total > rotator.items.length) {
+      try {
+        const allRes = await storage.listShopeeProductsD1({ exportAll: true });
+        if (allRes.items.length > 0) {
+          sourceItems = allRes.items;
+        }
+      } catch {
+        // fallback ke Hot Pool jika export gagal
+      }
+    }
+    const txt = exportShopeeItemsToPipeText(sourceItems);
     if (!txt) return;
     try {
       await navigator.clipboard.writeText(txt);
@@ -293,6 +681,7 @@ export function ShopeeRotatorPanel({
   };
 
   const filteredItems = useMemo(() => {
+    if (isD1CatalogMode) return d1Catalog.items;
     const q = itemSearch.trim().toLowerCase();
     if (!q) return rotator.items;
     return rotator.items.filter(
@@ -302,7 +691,18 @@ export function ShopeeRotatorPanel({
         it.productUrl.toLowerCase().includes(q) ||
         it.targetTags.some((t) => t.toLowerCase().includes(q))
     );
-  }, [rotator.items, itemSearch]);
+  }, [isD1CatalogMode, d1Catalog.items, rotator.items, itemSearch]);
+
+  const totalFilteredCount = isD1CatalogMode ? d1Catalog.filteredTotal : filteredItems.length;
+  const totalPages = isD1CatalogMode
+    ? d1Catalog.totalPages
+    : Math.max(1, Math.ceil(filteredItems.length / ITEMS_PER_PAGE));
+  const safeItemPage = Math.max(1, Math.min(itemPage, totalPages));
+  const pagedItems = useMemo(() => {
+    if (isD1CatalogMode) return d1Catalog.items;
+    const start = (safeItemPage - 1) * ITEMS_PER_PAGE;
+    return filteredItems.slice(start, start + ITEMS_PER_PAGE);
+  }, [isD1CatalogMode, d1Catalog.items, filteredItems, safeItemPage]);
 
   const filteredPublishedNotes = useMemo(() => {
     const q = articleSearch.trim().toLowerCase();
@@ -460,15 +860,53 @@ export function ShopeeRotatorPanel({
             </span>
           </label>
 
-          <button
-            type="button"
-            onClick={handleResetPointer}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>{en ? 'Reset Rotation Pointer' : 'Reset Urutan Sesi'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isD1CatalogMode && (
+              <button
+                type="button"
+                disabled={d1Catalog.rebuilding}
+                onClick={handleRebuildHotPool}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-orange-300 dark:border-orange-700 bg-white dark:bg-slate-950 text-orange-800 dark:text-orange-200 hover:bg-orange-100/70 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>
+                  {d1Catalog.rebuilding
+                    ? en
+                      ? 'Rebuilding Hot Pool...'
+                      : 'Memperbarui Hot Pool...'
+                    : en
+                    ? `Refresh Hot Pool (${d1Catalog.hotPoolCount}/70)`
+                    : `Perbarui Hot Pool (${d1Catalog.hotPoolCount}/70)`}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleResetPointer}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{en ? 'Reset Rotation Pointer' : 'Reset Urutan Sesi'}</span>
+            </button>
+          </div>
         </div>
+
+        {isD1CatalogMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300/80 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/35 px-3.5 py-2 text-[11px] text-emerald-900 dark:text-emerald-200">
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <Database className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>
+                {en
+                  ? `Cloudflare D1 Auto-Bootstrap Catalog: ${d1Catalog.total} / ${MAX_D1_SHOPEE_ITEMS} stored in D1 · Public readers only receive ${d1Catalog.hotPoolCount}/${SHOPEE_HOT_POOL_LIMIT} curated Hot Pool items (matched to top ${d1Catalog.popularNotesCount || 50} popular + ${d1Catalog.recentNotesCount || 20} recent articles) + automatic /api/shopee/match fallback.`
+                  : `Mode Katalog D1 (Auto-Bootstrap): ${d1Catalog.total} / ${MAX_D1_SHOPEE_ITEMS} produk di D1 · Pembaca publik hanya memuat ${d1Catalog.hotPoolCount}/${SHOPEE_HOT_POOL_LIMIT} item Hot Pool terkurasi (cocok dengan ${d1Catalog.popularNotesCount || 50} artikel terpopuler + ${d1Catalog.recentNotesCount || 20} terbaru) + fallback /api/shopee/match.`}
+              </span>
+            </span>
+            {d1Catalog.error && (
+              <span className="text-red-700 dark:text-red-300 font-semibold">{d1Catalog.error}</span>
+            )}
+          </div>
+        )}
 
         {rotator.enabled && !rotator.affiliateId && (
           <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
@@ -858,6 +1296,13 @@ export function ShopeeRotatorPanel({
         {/* Simulasi Matching Berbobot pada Artikel Terbit */}
         {publishedNotes.length > 0 && rotator.items.length > 0 && simNote && simEvaluation && (
           <div className="rounded-lg border border-amber-300/75 dark:border-amber-800/60 bg-white/85 dark:bg-slate-950/75 p-3 space-y-2">
+            {isD1CatalogMode && d1Catalog.total > rotator.items.length && (
+              <p className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/50 rounded px-2.5 py-1.5">
+                {en
+                  ? `Simulator checks the active ${rotator.items.length}-item Hot Pool. Public readers on articles outside this Hot Pool automatically fetch exact matches from all ${d1Catalog.total} D1 items via /api/shopee/match.`
+                  : `Simulator di bawah mengevaluasi ${rotator.items.length} item Hot Pool aktif. Di halaman artikel publik di luar Hot Pool (artikel #71+), sistem otomatis mengambil produk paling cocok dari seluruh ${d1Catalog.total} item D1 lewat /api/shopee/match.`}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
                 <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
@@ -945,6 +1390,42 @@ export function ShopeeRotatorPanel({
                     )}
                   </span>
                 </>
+              )}
+
+              {simEvaluation.diag.selected && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!simNote || !simEvaluation.diag.selected) return;
+                    const prompt = buildShopeeAnglePrompt({
+                      articleTitle: simNote.title,
+                      articleTags: simNote.tags,
+                      articleExcerpt:
+                        simNote.summary?.trim() || extractPublicExcerpt(simNote.contentMd, 260),
+                      product: simEvaluation.diag.selected,
+                      en,
+                    });
+                    try {
+                      await navigator.clipboard.writeText(prompt);
+                      setCopiedAnglePrompt(true);
+                      window.setTimeout(() => setCopiedAnglePrompt(false), 2600);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-orange-300 dark:border-orange-700 bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-200 hover:bg-orange-100/80 font-semibold text-[11px]"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>
+                    {copiedAnglePrompt
+                      ? en
+                        ? 'Angle Prompt Copied!'
+                        : 'Prompt Angle Tersalin!'
+                      : en
+                      ? 'Copy Angle Shifting Prompt'
+                      : 'Salin Prompt Angle Shifting'}
+                  </span>
+                </button>
               )}
             </div>
 
@@ -1144,7 +1625,7 @@ export function ShopeeRotatorPanel({
             >
               {en ? 'Fill Pipe Sample' : 'Isi Contoh Format (|)'}
             </button>
-            {rotator.items.length > 0 && (
+            {(rotator.items.length > 0 || totalCatalogCount > 0) && (
               <button
                 type="button"
                 onClick={handleCopyPoolAsPipe}
@@ -1157,8 +1638,8 @@ export function ShopeeRotatorPanel({
                       ? 'Copied!'
                       : 'Tersalin!'
                     : en
-                    ? 'Export Pool as Pipe (|)'
-                    : 'Salin Daftar Format (|)'}
+                    ? `Export Pool (${totalCatalogCount}) as Pipe (|)`
+                    : `Salin Daftar (${totalCatalogCount}) Format (|)`}
                 </span>
               </button>
             )}
@@ -1236,16 +1717,24 @@ export function ShopeeRotatorPanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={!bulkPreview || bulkPreview.items.length === 0}
+              disabled={!bulkPreview || bulkPreview.items.length === 0 || d1Catalog.mutating}
               onClick={() => handleBulkImport('append')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-40"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>{en ? 'Append to Product Pool' : 'Tambahkan ke Daftar Produk'}</span>
+              <span>
+                {d1Catalog.mutating
+                  ? en
+                    ? 'Saving to D1...'
+                    : 'Menyimpan ke D1...'
+                  : en
+                  ? 'Append to Product Pool'
+                  : 'Tambahkan ke Daftar Produk'}
+              </span>
             </button>
             <button
               type="button"
-              disabled={!bulkPreview || bulkPreview.items.length === 0}
+              disabled={!bulkPreview || bulkPreview.items.length === 0 || d1Catalog.mutating}
               onClick={() => handleBulkImport('replace')}
               className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40"
             >
@@ -1268,9 +1757,13 @@ export function ShopeeRotatorPanel({
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0" />
             <h4 className="text-xs font-display font-bold text-slate-900 dark:text-white">
-              {en
-                ? `Shopee Product Pool (${rotator.items.length}/300)`
-                : `Pusat Data Produk Shopee (${rotator.items.length}/300)`}
+              {isD1CatalogMode
+                ? en
+                  ? `Shopee Product Catalog (D1: ${totalCatalogCount}/${maxCatalogCapacity} · Hot Pool ${d1Catalog.hotPoolCount}/70)`
+                  : `Pusat Data Produk Shopee (D1: ${totalCatalogCount}/${maxCatalogCapacity} · Hot Pool ${d1Catalog.hotPoolCount}/70)`
+                : en
+                ? `Shopee Product Pool (${totalCatalogCount}/${maxCatalogCapacity})`
+                : `Pusat Data Produk Shopee (${totalCatalogCount}/${maxCatalogCapacity})`}
             </h4>
           </div>
 
@@ -1288,18 +1781,20 @@ export function ShopeeRotatorPanel({
 
             <button
               type="button"
+              disabled={d1Catalog.mutating}
               onClick={handleAddSingleBlankItem}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-950 text-teal-800 dark:text-teal-200 hover:bg-teal-100/70"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-950 text-teal-800 dark:text-teal-200 hover:bg-teal-100/70 disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{en ? 'Add Item' : 'Tambah Satuan'}</span>
             </button>
 
-            {rotator.items.length > 0 && (
+            {totalCatalogCount > 0 && (
               <button
                 type="button"
-                onClick={() => updateRotator({ items: [] }, true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-slate-950 text-red-700 dark:text-red-300 hover:bg-red-50"
+                disabled={d1Catalog.mutating}
+                onClick={handleClearAllItems}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-slate-950 text-red-700 dark:text-red-300 hover:bg-red-50 disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{en ? 'Clear All' : 'Kosongkan'}</span>
@@ -1308,19 +1803,70 @@ export function ShopeeRotatorPanel({
           </div>
         </div>
 
-        {rotator.items.length === 0 ? (
+        {totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-950/70 rounded-lg border border-teal-200/70 dark:border-teal-800/50 px-3 py-1.5">
+            <span>
+              {en
+                ? `Page ${safeItemPage} of ${totalPages} (${totalFilteredCount} matching products, ${ITEMS_PER_PAGE}/page)`
+                : `Halaman ${safeItemPage} dari ${totalPages} (${totalFilteredCount} produk ditemukan, ${ITEMS_PER_PAGE}/halaman)`}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safeItemPage <= 1 || d1Catalog.loading}
+                onClick={() => setItemPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{en ? 'Prev' : 'Seb'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={safeItemPage >= totalPages || d1Catalog.loading}
+                onClick={() => setItemPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <span>{en ? 'Next' : 'Ses'}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isD1CatalogMode && d1Catalog.loading && pagedItems.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 py-3">
+            {en ? 'Loading D1 Shopee catalog...' : 'Memuat katalog produk Shopee dari D1...'}
+          </p>
+        ) : totalCatalogCount === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
             {en
               ? 'No Shopee products yet. Use Bulk Pipe Import above or click "Add Item" to start.'
               : 'Belum ada produk Shopee. Gunakan Import Format Pipa (|) di atas atau klik "Tambah Satuan".'}
           </p>
+        ) : pagedItems.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+            {en
+              ? 'No products match your search query.'
+              : 'Tidak ada produk yang cocok dengan kata kunci pencarian.'}
+          </p>
         ) : (
-          <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
-            {filteredItems.map((item, idx) => {
+          <div className="space-y-2.5 max-h-[600px] overflow-y-auto pr-1">
+            {pagedItems.map((item, idx) => {
+              const displayNumber =
+                item.catalogIndex && item.catalogIndex >= 1
+                  ? item.catalogIndex
+                  : (safeItemPage - 1) * ITEMS_PER_PAGE + idx + 1;
               const urlInfo = analyzeShopeeUrl(
                 item.productUrl,
                 rotator.stripTrackingQueryParams
               );
+              const handleBlurCommit = () => {
+                if (isD1CatalogMode) {
+                  void commitD1ItemPatch(item);
+                } else {
+                  updateRotator({}, true);
+                }
+              };
               return (
                 <div
                   key={item.id}
@@ -1341,7 +1887,7 @@ export function ShopeeRotatorPanel({
                           }
                           className="rounded border-slate-300 dark:border-slate-700"
                         />
-                        <span>#{idx + 1}</span>
+                        <span>#{displayNumber}</span>
                       </label>
 
                       <span
@@ -1414,7 +1960,7 @@ export function ShopeeRotatorPanel({
                         onChange={(e) =>
                           handleUpdateItem(item.id, { productUrl: e.target.value })
                         }
-                        onBlur={() => updateRotator({}, true)}
+                        onBlur={handleBlurCommit}
                         className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />
                     </div>
@@ -1428,7 +1974,7 @@ export function ShopeeRotatorPanel({
                         onChange={(e) =>
                           handleUpdateItem(item.id, { title: e.target.value })
                         }
-                        onBlur={() => updateRotator({}, true)}
+                        onBlur={handleBlurCommit}
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />
                     </div>
@@ -1442,7 +1988,7 @@ export function ShopeeRotatorPanel({
                         onChange={(e) =>
                           handleUpdateItem(item.id, { description: e.target.value })
                         }
-                        onBlur={() => updateRotator({}, true)}
+                        onBlur={handleBlurCommit}
                         placeholder={en ? '1-2 concise sentences...' : 'Deskripsi singkat 1-2 kalimat...'}
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />
@@ -1459,7 +2005,7 @@ export function ShopeeRotatorPanel({
                         onChange={(e) =>
                           handleUpdateItem(item.id, { imageUrl: e.target.value })
                         }
-                        onBlur={() => updateRotator({}, true)}
+                        onBlur={handleBlurCommit}
                         placeholder="https://..."
                         className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />
@@ -1476,7 +2022,7 @@ export function ShopeeRotatorPanel({
                             targetTags: normalizeTagList(e.target.value),
                           })
                         }
-                        onBlur={() => updateRotator({}, true)}
+                        onBlur={handleBlurCommit}
                         placeholder="produktivitas, laptop, kerja"
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />
@@ -1491,7 +2037,7 @@ export function ShopeeRotatorPanel({
                         onChange={(e) =>
                           handleUpdateItem(item.id, { ctaLabel: e.target.value })
                         }
-                        onBlur={() => updateRotator({}, true)}
+                        onBlur={handleBlurCommit}
                         placeholder={en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID}
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />
@@ -1506,7 +2052,7 @@ export function ShopeeRotatorPanel({
                         onChange={(e) =>
                           handleUpdateItem(item.id, { badge: e.target.value })
                         }
-                        onBlur={() => updateRotator({}, true)}
+                        onBlur={handleBlurCommit}
                         placeholder={rotator.defaultTransparencyLabel}
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />

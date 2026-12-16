@@ -12,15 +12,22 @@
  * ============================================================================
  */
 
-const WORKER_SCRIPT_VERSION = '2026-12-13.stats-archive-v12';
+const WORKER_SCRIPT_VERSION = '2026-12-16.shopee-d1-autobootstrap-v14';
 const STATS_RETENTION_DAYS = 30;
 const TAG_INDEX_MIN_NOTES = 3;
 
 const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran gambar Base64 di row D1 (~550 KB)
 const MAX_NOTE_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body JSON
 const MAX_CONFIG_PAYLOAD_BYTES = 256 * 1024; // 256 KB max body untuk config tampilan, 10 slot hero promo, banner rotator & situs
+const MAX_SHOPEE_BULK_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body impor massal <= 2000 produk Shopee
 const MAX_COMMENT_PAYLOAD_BYTES = 16 * 1024; // 16 KB max body komentar pembaca
 const MAX_SMALL_PAYLOAD_BYTES = 4096; // 4 KB max body untuk auth/track
+
+const MAX_D1_SHOPEE_CATALOG = 2000;
+const SHOPEE_HOT_POOL_LIMIT = 70;
+const SHOPEE_HOT_POOL_POPULAR_NOTES = 50;
+const SHOPEE_HOT_POOL_RECENT_NOTES = 20;
+const SHOPEE_HOT_POOL_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam cache snapshot Hot Pool
 
 // Pengaturan Anti-Brute-Force Bertingkat (Exact IP + Subnet IPv6 /64 & IPv4 /24 + Global Circuit Breaker)
 const AUTH_POLICY_IP = {
@@ -104,7 +111,7 @@ function corsHeaders(request, env) {
 
   const headers = {
     'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
     'X-Content-Type-Options': 'nosniff',
@@ -1279,10 +1286,10 @@ function sanitizeShopeeRotatorPayload(raw) {
         .replace(/[^a-zA-Z0-9_-]/g, '') || `shp-${i + 1}`;
     const title = str(it.title, 140).trim();
     if (!title) continue;
-    const description = str(it.description, 280).trim();
+    const description = str(it.description, 400).trim();
     const imageUrl = safeImgUrl(it.imageUrl);
     const targetTags = normalizeTags(it.targetTags, 25);
-    const ctaLabel = str(it.ctaLabel, 40).trim() || 'Cek Harga di Shopee';
+    const ctaLabel = str(it.ctaLabel, 80).trim() || 'Cek Harga di Shopee';
     const badge = str(it.badge, 32).trim();
     const isFallbackGlobal =
       typeof it.isFallbackGlobal === 'boolean'
@@ -1329,6 +1336,860 @@ function sanitizeShopeeRotatorPayload(raw) {
         : ['kebijakan', 'edukasi-anak', 'opini-sensitif'],
     items,
   };
+}
+
+let hasEnsuredShopeeProductsTable = false;
+let ensureShopeeTablePromise = null;
+
+async function ensureShopeeProductsTable(env, { force = false } = {}) {
+  if (!env || !env.DB) {
+    throw new Error('D1 binding DB tidak tersedia.');
+  }
+  if (force) {
+    hasEnsuredShopeeProductsTable = false;
+  }
+  if (hasEnsuredShopeeProductsTable) {
+    return {
+      ok: true,
+      table: 'shopee_products',
+      indexes: ['idx_shopee_enabled_order', 'idx_shopee_sort_order'],
+    };
+  }
+  if (!ensureShopeeTablePromise) {
+    ensureShopeeTablePromise = (async () => {
+      await env.DB.batch([
+        env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS shopee_products (
+             id TEXT PRIMARY KEY,
+             sort_order INTEGER NOT NULL DEFAULT 0,
+             enabled INTEGER NOT NULL DEFAULT 1,
+             product_url TEXT NOT NULL,
+             title TEXT NOT NULL,
+             description TEXT NOT NULL DEFAULT '',
+             image_url TEXT NOT NULL DEFAULT '',
+             target_tags_json TEXT NOT NULL DEFAULT '[]',
+             cta_label TEXT NOT NULL DEFAULT 'Cek Harga di Shopee',
+             badge TEXT NOT NULL DEFAULT '',
+             is_fallback_global INTEGER NOT NULL DEFAULT 0,
+             created_at TEXT NOT NULL,
+             updated_at TEXT NOT NULL
+           )`
+        ),
+        env.DB.prepare(
+          'CREATE INDEX IF NOT EXISTS idx_shopee_enabled_order ON shopee_products(enabled, sort_order ASC, updated_at DESC)'
+        ),
+        env.DB.prepare(
+          'CREATE INDEX IF NOT EXISTS idx_shopee_sort_order ON shopee_products(sort_order ASC, created_at ASC)'
+        ),
+      ]);
+      hasEnsuredShopeeProductsTable = true;
+      return {
+        ok: true,
+        table: 'shopee_products',
+        indexes: ['idx_shopee_enabled_order', 'idx_shopee_sort_order'],
+      };
+    })().catch((err) => {
+      hasEnsuredShopeeProductsTable = false;
+      throw err;
+    }).finally(() => {
+      ensureShopeeTablePromise = null;
+    });
+  }
+  return ensureShopeeTablePromise;
+}
+
+async function verifyShopeeTableBootstrap(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT name, type FROM sqlite_master
+     WHERE name IN ('shopee_products', 'idx_shopee_enabled_order', 'idx_shopee_sort_order')`
+  ).all();
+  const found = (results || []).map((r) => ({ name: String(r.name), type: String(r.type) }));
+  return {
+    tableExists: found.some((r) => r.name === 'shopee_products' && r.type === 'table'),
+    indexes: found.filter((r) => r.type === 'index').map((r) => r.name),
+    objects: found,
+  };
+}
+
+const WORKER_SHOPEE_TRACKING_KEYS = new Set([
+  'sp_atk',
+  'xptdk',
+  'uls_trackid',
+  'smtt',
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+  'fbclid',
+  'gclid',
+  'af_siteid',
+  'pid',
+  'c',
+  'af_click_lookback',
+  'af_reengagement_window',
+  'is_seller',
+  'mmp_pid',
+  '__classic__',
+]);
+
+function sanitizeShopeeProductItemWorker(raw, idx = 0, options = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  const str = (val, maxLen) => String(val ?? '').slice(0, maxLen);
+  const stripTracking = options.stripTrackingQueryParams !== false;
+  const autoMarkEmpty = options.autoMarkEmptyTagAsFallbackGlobal !== false;
+
+  const rawUrl = str(raw.productUrl, 900).trim();
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return null;
+  let productUrl = '';
+  try {
+    const parsed = new URL(rawUrl);
+    const h = parsed.hostname.toLowerCase();
+    const ok =
+      h === 'shopee.co.id' ||
+      h.endsWith('.shopee.co.id') ||
+      h === 's.shopee.co.id' ||
+      h === 'shope.ee' ||
+      h === 'www.shope.ee' ||
+      h === 'shp.ee' ||
+      h === 'www.shp.ee' ||
+      /^(?:[a-z0-9-]+\.)*shopee\.(?:sg|com\.my|co\.th|vn|ph)$/i.test(h) ||
+      /^s\.shopee\.(?:sg|com\.my|co\.th|vn|ph)$/i.test(h);
+    if (!ok) return null;
+    if (stripTracking && !/^s\.shopee\.|^(?:www\.)?(?:shope|shp)\.ee$/i.test(h)) {
+      const delKeys = [];
+      parsed.searchParams.forEach((_, k) => {
+        const lk = k.toLowerCase();
+        if (WORKER_SHOPEE_TRACKING_KEYS.has(lk) || lk.startsWith('utm_') || lk.startsWith('af_')) {
+          delKeys.push(k);
+        }
+      });
+      for (const dk of delKeys) parsed.searchParams.delete(dk);
+    }
+    parsed.hash = '';
+    productUrl = parsed.toString();
+  } catch {
+    return null;
+  }
+
+  const title = str(raw.title, 140).trim();
+  if (!title) return null;
+  const description = str(raw.description, 400).trim();
+  const rawImg = str(raw.imageUrl, 900).trim();
+  const imageUrl =
+    rawImg && /^(https?:\/\/|\/)/i.test(rawImg) && !rawImg.startsWith('//') ? rawImg : '';
+
+  const targetTags = [];
+  const seenTag = new Set();
+  const rawTags = Array.isArray(raw.targetTags)
+    ? raw.targetTags
+    : typeof raw.targetTags === 'string'
+    ? raw.targetTags.split(',')
+    : [];
+  for (const t of rawTags) {
+    const k = str(t, 64).trim().replace(/^#+/, '').toLowerCase();
+    if (!k || seenTag.has(k)) continue;
+    seenTag.add(k);
+    targetTags.push(k);
+    if (targetTags.length >= 25) break;
+  }
+
+  const id =
+    str(raw.id, 48)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '') ||
+    `shp-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+  const ctaLabel = str(raw.ctaLabel, 80).trim() || 'Cek Harga di Shopee';
+  const badge = str(raw.badge, 32).trim();
+  const isFallbackGlobal =
+    typeof raw.isFallbackGlobal === 'boolean'
+      ? raw.isFallbackGlobal
+      : autoMarkEmpty && targetTags.length === 0;
+
+  return {
+    id,
+    enabled: raw.enabled !== false,
+    productUrl,
+    title,
+    description,
+    imageUrl,
+    targetTags,
+    ctaLabel,
+    ...(badge ? { badge } : {}),
+    isFallbackGlobal,
+  };
+}
+
+function mapShopeeProductRowToItem(row, fallbackOrder = 0) {
+  let targetTags = [];
+  try {
+    const parsed = JSON.parse(row.target_tags_json || '[]');
+    if (Array.isArray(parsed)) targetTags = parsed.map((t) => String(t)).filter(Boolean);
+  } catch {
+    targetTags = [];
+  }
+  const sortOrder = Number(row.sort_order || fallbackOrder || 0);
+  const badge = row.badge ? String(row.badge).trim() : '';
+  return {
+    id: String(row.id),
+    ...(sortOrder >= 1 ? { catalogIndex: sortOrder } : {}),
+    enabled: Number(row.enabled) !== 0,
+    productUrl: String(row.product_url || ''),
+    title: String(row.title || ''),
+    description: String(row.description || ''),
+    imageUrl: String(row.image_url || ''),
+    targetTags,
+    ctaLabel: String(row.cta_label || 'Cek Harga di Shopee'),
+    ...(badge ? { badge } : {}),
+    isFallbackGlobal: Number(row.is_fallback_global) === 1,
+  };
+}
+
+const WORKER_SHOPEE_STOPWORDS = new Set([
+  'di', 'ke', 'dari', 'yang', 'dan', 'atau', 'untuk', 'pada', 'dengan', 'ini', 'itu',
+  'adalah', 'dalam', 'akan', 'juga', 'bisa', 'dapat', 'lebih', 'cek', 'lihat', 'promo',
+  'produk', 'shopee', 'harga', 'beli', 'terbaik', 'murah', 'diskon', 'resmi', 'original',
+  'ori', 'asli', 'baru', 'termurah', 'terlaris', 'berkualitas', 'super', 'premium', 'viral',
+  'bagus', 'awet', 'tahan', 'lama', 'cocok', 'wajib', 'punya', 'rekomendasi', 'cod', 'flash',
+  'sale', 'ready', 'stok', 'stock', 'garansi', 'toko', 'official', 'store', 'shop', 'gratis',
+  'ongkir', 'free', 'shipping', 'seller', 'jual', 'sangat', 'paling', 'semua', 'setiap',
+  'cara', 'buat', 'agar', 'supaya', 'saat', 'ketika', 'jika', 'bila', 'karena', 'sebagai',
+  'oleh', 'serta', 'maupun', 'tanpa', 'sampai', 'hingga', 'antara', 'warna', 'hitam',
+  'putih', 'merah', 'biru', 'hijau', 'kuning', 'abu', 'silver', 'gold', 'pink', 'ungu',
+  'coklat', 'ukuran', 'size', 'mini', 'kecil', 'besar', 'panjang', 'pendek', 'tipe', 'seri',
+  'versi', 'paket', 'lengkap', 'komplit', 'tahun', 'bulan', 'hari', 'jam', 'pcs', 'unit',
+  'set', 'box', 'the', 'and', 'for', 'from', 'with', 'that', 'this', 'are', 'was', 'were',
+  'have', 'has', 'can', 'will', 'you', 'your', 'our', 'new', 'top', 'hot', 'check', 'price',
+  'view', 'deal', 'on', 'in', 'to', 'of', 'by', 'all', 'best', 'buy', 'guide',
+]);
+
+function extractShopeeTitleTokensWorker(raw) {
+  const parts = String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/[-_]+/g, ' ')
+    .split(/\s+/);
+  const out = [];
+  const seen = new Set();
+  for (const w of parts) {
+    if (!w || WORKER_SHOPEE_STOPWORDS.has(w) || /^\d+$/.test(w) || !/[a-z]/.test(w)) continue;
+    if (w.length < 3 && !/^(?:ai|pc|tv|hp|ac|id)$/i.test(w)) continue;
+    if (seen.has(w)) continue;
+    seen.add(w);
+    out.push(w);
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
+function extractManualShopeeRefsFromMarkdownWorker(contentMd) {
+  const refs = [];
+  const seen = new Set();
+  const src = String(contentMd || '');
+  const pushRef = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean || clean.toLowerCase() === 'auto' || seen.has(clean)) return;
+    seen.add(clean);
+    refs.push(clean);
+  };
+  const reColon = /:::(?:sh|shopee)\{([^}]*)\}/gi;
+  let m;
+  while ((m = reColon.exec(src)) !== null) {
+    const idMatch = m[1].match(/\b(?:id|produk)\s*=\s*["']([^"']+)["']/i);
+    if (idMatch) pushRef(idMatch[1]);
+  }
+  const reUnder = /(?:^|\n)___+[ \t]*(?:sh|shopee)([^\n]*)/gi;
+  while ((m = reUnder.exec(src)) !== null) {
+    const lineRest = String(m[1] || '').replace(/___+[ \t]*$/, '').trim();
+    if (!lineRest) continue;
+    const head = lineRest.split(/[|\uFF5C:]/)[0].trim();
+    if (/^#/.test(head) || /^shp-/i.test(head)) pushRef(head);
+  }
+  return refs;
+}
+
+function extractNoteSearchProfileWorker(noteRow) {
+  const rawMd = String(noteRow?.content_md || '');
+  const manualRefs = extractManualShopeeRefsFromMarkdownWorker(rawMd);
+  const publicText = rawMd
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/:::(?:locked|widget|sh|shopee)\b[\s\S]*?:::/gi, ' ')
+    .replace(/(?:^|\n)___+[ \t]*(?:sh|shopee)\b[\s\S]*?(?:___+|$)/gi, ' ')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/<[^>]+>/g, ' ');
+
+  const combined = `${String(noteRow?.title || '')} ${publicText}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/[-_]+/g, ' ');
+  const words = combined.split(/\s+/).filter(Boolean);
+  const wordSet = new Set();
+  const prefixSet = new Set();
+  for (const w of words) {
+    wordSet.add(w);
+    if (w.length >= 5 && !WORKER_SHOPEE_STOPWORDS.has(w) && /[a-z]/.test(w)) {
+      prefixSet.add(w.slice(0, 5));
+      if (w.length >= 6) prefixSet.add(w.slice(0, 6));
+    }
+  }
+
+  let rawTags = [];
+  try {
+    const parsed = JSON.parse(noteRow?.tags_json || '[]');
+    if (Array.isArray(parsed)) rawTags = parsed;
+  } catch {
+    rawTags = [];
+  }
+  const articleTags = rawTags
+    .map((t) => String(t || '').trim().replace(/^#+/, '').toLowerCase().replace(/[-_]+/g, ' '))
+    .filter(Boolean);
+  const articleTagSet = new Set(articleTags);
+
+  return {
+    slug: String(noteRow?.slug || ''),
+    wordSet,
+    prefixSet,
+    articleTags,
+    articleTagSet,
+    manualRefs,
+  };
+}
+
+function matchWordInProfileWorker(profile, rawWord) {
+  const w = String(rawWord || '').toLowerCase().trim();
+  if (!w) return 0;
+  if (profile.wordSet.has(w) || profile.wordSet.has(`${w}s`) || profile.wordSet.has(`${w}nya`)) {
+    return 1;
+  }
+  if (w.length >= 5) {
+    if (profile.prefixSet.has(w.slice(0, 5)) || (w.length >= 6 && profile.prefixSet.has(w.slice(0, 6)))) {
+      return 0.8;
+    }
+  }
+  return 0;
+}
+
+function scoreShopeeItemForNoteWorker(item, profile) {
+  let tagScore = 0;
+  let exactMatchCount = 0;
+  const itemTags = (item.targetTags || [])
+    .map((t) => String(t || '').trim().replace(/^#+/, '').toLowerCase().replace(/[-_]+/g, ' '))
+    .filter(Boolean);
+
+  if (itemTags.length > 0) {
+    let matchedWeight = 0;
+    let exactTagCount = 0;
+    let partialTagCount = 0;
+    for (const iTag of itemTags) {
+      let tagMatch = 0;
+      if (profile.articleTagSet.has(iTag)) {
+        tagMatch = 1;
+        exactTagCount += 1;
+        exactMatchCount += 1;
+      } else {
+        const iWords = iTag.split(' ');
+        const hasPartial = profile.articleTags.some(
+          (aTag) =>
+            aTag.includes(iTag) ||
+            iTag.includes(aTag) ||
+            iWords.some((w) => w.length >= 3 && aTag.split(' ').includes(w))
+        );
+        if (hasPartial) {
+          tagMatch = 0.65;
+          partialTagCount += 1;
+        }
+      }
+      let bodyMatch = 0;
+      const bWords = iTag.split(' ').filter(Boolean);
+      if (bWords.length === 1) {
+        bodyMatch = matchWordInProfileWorker(profile, bWords[0]);
+        if (bodyMatch === 1) exactMatchCount += 1;
+      } else if (bWords.length > 1) {
+        let sum = 0;
+        for (const bw of bWords) {
+          const m = matchWordInProfileWorker(profile, bw);
+          if (m === 1) exactMatchCount += 1;
+          sum += m;
+        }
+        bodyMatch = sum / bWords.length;
+      }
+      matchedWeight += Math.max(tagMatch, bodyMatch);
+    }
+    const baseRatio = matchedWeight / Math.min(itemTags.length, 3);
+    tagScore = Math.min(55, baseRatio * 55);
+    if (exactTagCount >= 2) tagScore = Math.max(tagScore, 55);
+    else if (exactTagCount === 1) tagScore = Math.max(tagScore, 45);
+    else if (partialTagCount >= 1) tagScore = Math.max(tagScore, 32);
+  }
+
+  const titleTokens = extractShopeeTitleTokensWorker(`${item.title} ${item.ctaLabel}`);
+  let bodyScore = 0;
+  let exactBodyTokens = 0;
+  let fuzzyBodyTokens = 0;
+  if (titleTokens.length > 0) {
+    let matchedWeight = 0;
+    for (const tok of titleTokens) {
+      const m = matchWordInProfileWorker(profile, tok);
+      if (m === 1) {
+        exactBodyTokens += 1;
+        exactMatchCount += 1;
+      } else if (m > 0) {
+        fuzzyBodyTokens += 1;
+      }
+      matchedWeight += m;
+    }
+    bodyScore = Math.min(45, (matchedWeight / Math.min(titleTokens.length, 4)) * 45);
+  }
+
+  let floorScore = 0;
+  if (exactBodyTokens >= 3) floorScore = 92;
+  else if (exactBodyTokens === 2) floorScore = 80;
+  else if (exactBodyTokens === 1) floorScore = 67;
+  else if (fuzzyBodyTokens >= 3) floorScore = 84;
+  else if (fuzzyBodyTokens === 2) floorScore = 74;
+  else if (fuzzyBodyTokens === 1) floorScore = 65;
+
+  const score = Math.min(100, Math.round(Math.max(tagScore + bodyScore, floorScore) * 10) / 10);
+  return { score, exactMatchCount };
+}
+
+function resolveManualRefFromItemsWorker(items, rawRef) {
+  const cleaned = String(rawRef || '').trim().replace(/^#+/, '').trim();
+  if (!cleaned || cleaned.toLowerCase() === 'auto') return null;
+  if (/^\d+$/.test(cleaned)) {
+    const num = Number.parseInt(cleaned, 10);
+    return items.find((it) => it.catalogIndex === num) || items[num - 1] || null;
+  }
+  const exact = items.find((it) => it.id === cleaned);
+  if (exact) return exact;
+  const needle = cleaned.toLowerCase();
+  if (needle.length >= 2) {
+    return (
+      items.find(
+        (it) =>
+          it.title.toLowerCase().includes(needle) ||
+          (it.targetTags || []).some((t) => String(t).toLowerCase().includes(needle))
+      ) || null
+    );
+  }
+  return null;
+}
+
+async function batchInsertShopeeProducts(env, rows) {
+  const chunkSize = 35;
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const slice = rows.slice(i, i + chunkSize);
+    const stmts = slice.map((r) =>
+      env.DB.prepare(
+        `INSERT INTO shopee_products (
+           id, sort_order, enabled, product_url, title, description, image_url,
+           target_tags_json, cta_label, badge, is_fallback_global, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+         ON CONFLICT(id) DO UPDATE SET
+           sort_order = excluded.sort_order,
+           enabled = excluded.enabled,
+           product_url = excluded.product_url,
+           title = excluded.title,
+           description = excluded.description,
+           image_url = excluded.image_url,
+           target_tags_json = excluded.target_tags_json,
+           cta_label = excluded.cta_label,
+           badge = excluded.badge,
+           is_fallback_global = excluded.is_fallback_global,
+           updated_at = excluded.updated_at`
+      ).bind(
+        r.id,
+        r.sortOrder,
+        r.enabled ? 1 : 0,
+        r.productUrl,
+        r.title,
+        r.description || '',
+        r.imageUrl || '',
+        JSON.stringify(r.targetTags || []),
+        r.ctaLabel || 'Cek Harga di Shopee',
+        r.badge || '',
+        r.isFallbackGlobal ? 1 : 0,
+        r.createdAt,
+        r.updatedAt
+      )
+    );
+    await env.DB.batch(stmts);
+  }
+}
+
+async function saveHotPoolSnapshot(env, snapshot) {
+  await ensureSiteConfigTable(env);
+  await env.DB.prepare(
+    `INSERT INTO site_config (id, config_json, updated_at)
+     VALUES (?1, ?2, ?3)
+     ON CONFLICT(id) DO UPDATE SET
+       config_json = excluded.config_json,
+       updated_at = excluded.updated_at`
+  )
+    .bind('shopee_hot_pool', JSON.stringify(snapshot), snapshot.builtAt || new Date().toISOString())
+    .run();
+}
+
+async function rebuildShopeeHotPool(env) {
+  await ensureShopeeProductsTable(env);
+  await ensureSiteConfigTable(env);
+
+  const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM shopee_products').first();
+  const totalCount = Number(countRow?.cnt || 0);
+
+  const { results: activeRows } = await env.DB.prepare(
+    `SELECT * FROM shopee_products
+     WHERE enabled = 1
+     ORDER BY sort_order ASC, created_at ASC
+     LIMIT ?1`
+  )
+    .bind(MAX_D1_SHOPEE_CATALOG)
+    .all();
+
+  const activeItems = (activeRows || []).map((row, idx) => mapShopeeProductRowToItem(row, idx + 1));
+  const nowIso = new Date().toISOString();
+
+  if (activeItems.length === 0) {
+    const emptySnap = {
+      items: [],
+      totalCount,
+      activeCount: 0,
+      hotPoolLimit: SHOPEE_HOT_POOL_LIMIT,
+      popularNotesCount: 0,
+      recentNotesCount: 0,
+      builtAt: nowIso,
+    };
+    await saveHotPoolSnapshot(env, emptySnap);
+    return emptySnap;
+  }
+
+  // 1. Ambil 20 artikel terbit terbaru
+  const { results: recentNoteRows } = await env.DB.prepare(
+    `SELECT slug, title, content_md, tags_json, updated_at
+     FROM notes
+     WHERE status = 'published'
+     ORDER BY updated_at DESC
+     LIMIT ?1`
+  )
+    .bind(SHOPEE_HOT_POOL_RECENT_NOTES)
+    .all();
+
+  const targetNoteMap = new Map();
+  let recentNotesCount = 0;
+  for (const nr of recentNoteRows || []) {
+    const slug = String(nr.slug || '').trim();
+    if (!slug) continue;
+    targetNoteMap.set(slug, { row: nr, hits: 0, isRecent: true, isPopular: false });
+    recentNotesCount += 1;
+  }
+
+  // 2. Ambil hingga 50 artikel terpopuler (gabungan page_views + page_views_daily_archive)
+  let popularSlugs = [];
+  try {
+    await ensurePageViewsArchiveTable(env);
+    const { results: popRows } = await env.DB.prepare(
+      `SELECT slug, SUM(cnt) AS total_hits FROM (
+         SELECT slug, COUNT(*) AS cnt FROM page_views WHERE viewer_type = 'human' GROUP BY slug
+         UNION ALL
+         SELECT slug, SUM(hit_count) AS cnt FROM page_views_daily_archive WHERE viewer_type = 'human' GROUP BY slug
+       )
+       GROUP BY slug
+       ORDER BY total_hits DESC
+       LIMIT 80`
+    ).all();
+    popularSlugs = (popRows || []).filter((r) => r.slug && !String(r.slug).startsWith('__'));
+  } catch {
+    popularSlugs = [];
+  }
+
+  let popularNotesCount = 0;
+  const missingPopularSlugs = [];
+  for (const pr of popularSlugs) {
+    const slug = String(pr.slug || '').trim();
+    const hits = Number(pr.total_hits || 0);
+    if (!slug) continue;
+    if (targetNoteMap.has(slug)) {
+      const entry = targetNoteMap.get(slug);
+      entry.hits = hits;
+      entry.isPopular = true;
+      popularNotesCount += 1;
+    } else if (missingPopularSlugs.length < SHOPEE_HOT_POOL_POPULAR_NOTES) {
+      missingPopularSlugs.push({ slug, hits });
+    }
+  }
+
+  if (missingPopularSlugs.length > 0) {
+    const placeholders = missingPopularSlugs.map((_, i) => `?${i + 1}`).join(', ');
+    const { results: popNoteRows } = await env.DB.prepare(
+      `SELECT slug, title, content_md, tags_json, updated_at
+       FROM notes
+       WHERE status = 'published' AND slug IN (${placeholders})`
+    )
+      .bind(...missingPopularSlugs.map((x) => x.slug))
+      .all();
+
+    const hitsBySlug = new Map(missingPopularSlugs.map((x) => [x.slug, x.hits]));
+    for (const nr of popNoteRows || []) {
+      const slug = String(nr.slug || '').trim();
+      if (!slug || popularNotesCount >= SHOPEE_HOT_POOL_POPULAR_NOTES) continue;
+      if (!targetNoteMap.has(slug)) {
+        targetNoteMap.set(slug, {
+          row: nr,
+          hits: hitsBySlug.get(slug) || 0,
+          isRecent: false,
+          isPopular: true,
+        });
+        popularNotesCount += 1;
+      }
+    }
+  }
+
+  // Jika blog masih baru (views sedikit), lengkapi dengan artikel terbit tambahan hingga maks 70
+  if (targetNoteMap.size < SHOPEE_HOT_POOL_LIMIT) {
+    const { results: extraRows } = await env.DB.prepare(
+      `SELECT slug, title, content_md, tags_json, updated_at
+       FROM notes
+       WHERE status = 'published'
+       ORDER BY updated_at DESC
+       LIMIT ?1`
+    )
+      .bind(SHOPEE_HOT_POOL_LIMIT)
+      .all();
+    for (const nr of extraRows || []) {
+      const slug = String(nr.slug || '').trim();
+      if (!slug || targetNoteMap.has(slug)) continue;
+      targetNoteMap.set(slug, { row: nr, hits: 0, isRecent: false, isPopular: false });
+      if (targetNoteMap.size >= SHOPEE_HOT_POOL_LIMIT) break;
+    }
+  }
+
+  const targetNotes = Array.from(targetNoteMap.values()).sort((a, b) => {
+    if (a.isPopular !== b.isPopular) return a.isPopular ? -1 : 1;
+    if (b.hits !== a.hits) return b.hits - a.hits;
+    return String(b.row.updated_at || '').localeCompare(String(a.row.updated_at || ''));
+  });
+
+  const selectedMap = new Map();
+  const addSelected = (item) => {
+    if (!item || selectedMap.has(item.id) || selectedMap.size >= SHOPEE_HOT_POOL_LIMIT) return false;
+    selectedMap.set(item.id, item);
+    return true;
+  };
+
+  // Hitung profil & skor lintas target artikel (maks 70 artikel)
+  const noteProfiles = targetNotes.map((entry) => ({
+    ...entry,
+    profile: extractNoteSearchProfileWorker(entry.row),
+    ranked: [],
+  }));
+
+  // 3. Prioritaskan item yang dirujuk langsung oleh shortcode manual (___sh #...___ / :::sh)
+  for (const np of noteProfiles) {
+    for (const ref of np.profile.manualRefs) {
+      if (selectedMap.size >= 15) break;
+      const resolved = resolveManualRefFromItemsWorker(activeItems, ref);
+      if (resolved) addSelected(resolved);
+    }
+  }
+
+  // 4. Amankan hingga 5 item Cadangan Global (fallback_global)
+  let fallbackPicked = 0;
+  for (const item of activeItems) {
+    if (!item.isFallbackGlobal) continue;
+    if (addSelected(item)) {
+      fallbackPicked += 1;
+      if (fallbackPicked >= 5) break;
+    }
+  }
+
+  // 5. Skoring 1x pass & Round-Robin Coverage untuk memastikan 50 populer + 20 terkini terwakili
+  const aggregateScoreById = new Map();
+  for (const np of noteProfiles) {
+    const scored = [];
+    for (const item of activeItems) {
+      const res = scoreShopeeItemForNoteWorker(item, np.profile);
+      if (res.score >= 65) {
+        scored.push({ item, score: res.score, exactMatchCount: res.exactMatchCount });
+        aggregateScoreById.set(
+          item.id,
+          (aggregateScoreById.get(item.id) || 0) + res.score * (np.isPopular ? 1.5 : 1.1)
+        );
+      }
+    }
+    scored.sort((a, b) => b.score - a.score || b.exactMatchCount - a.exactMatchCount);
+    np.ranked = scored;
+  }
+
+  // Pass A & Pass B: tiap artikel target mendapat minimal 1-2 produk skor tertinggi
+  for (let pass = 0; pass < 2 && selectedMap.size < SHOPEE_HOT_POOL_LIMIT; pass++) {
+    for (const np of noteProfiles) {
+      if (selectedMap.size >= SHOPEE_HOT_POOL_LIMIT) break;
+      for (const cand of np.ranked) {
+        if (!selectedMap.has(cand.item.id)) {
+          addSelected(cand.item);
+          break;
+        }
+      }
+    }
+  }
+
+  // 6. Isi sisa slot hingga 70 dengan produk skor agregat tertinggi, lalu activeItems berurutan
+  if (selectedMap.size < SHOPEE_HOT_POOL_LIMIT) {
+    const byAgg = [...aggregateScoreById.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => activeItems.find((it) => it.id === id))
+      .filter(Boolean);
+    for (const it of byAgg) {
+      if (selectedMap.size >= SHOPEE_HOT_POOL_LIMIT) break;
+      addSelected(it);
+    }
+  }
+  if (selectedMap.size < SHOPEE_HOT_POOL_LIMIT) {
+    for (const it of activeItems) {
+      if (selectedMap.size >= SHOPEE_HOT_POOL_LIMIT) break;
+      addSelected(it);
+    }
+  }
+
+  const hotPoolSnap = {
+    items: Array.from(selectedMap.values()),
+    totalCount,
+    activeCount: activeItems.length,
+    hotPoolLimit: SHOPEE_HOT_POOL_LIMIT,
+    popularNotesCount,
+    recentNotesCount,
+    builtAt: nowIso,
+  };
+  await saveHotPoolSnapshot(env, hotPoolSnap);
+  return hotPoolSnap;
+}
+
+async function migrateLegacyShopeeItemsIfEmpty(env, legacyShopeeRotator) {
+  await ensureShopeeProductsTable(env);
+  const cntRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM shopee_products').first();
+  if (Number(cntRow?.cnt || 0) > 0) return false;
+  const legacyItems = Array.isArray(legacyShopeeRotator?.items) ? legacyShopeeRotator.items : [];
+  if (legacyItems.length === 0) return false;
+
+  const nowIso = new Date().toISOString();
+  const rows = [];
+  for (let i = 0; i < Math.min(legacyItems.length, MAX_D1_SHOPEE_CATALOG); i++) {
+    const clean = sanitizeShopeeProductItemWorker(legacyItems[i], i, legacyShopeeRotator);
+    if (!clean) continue;
+    rows.push({
+      ...clean,
+      sortOrder: rows.length + 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+  if (rows.length === 0) return false;
+  await batchInsertShopeeProducts(env, rows);
+  await rebuildShopeeHotPool(env);
+  return true;
+}
+
+async function getHotPoolSnapshotSafe(env, { refreshIfStale = true } = {}) {
+  await ensureSiteConfigTable(env);
+  const row = await env.DB.prepare('SELECT config_json FROM site_config WHERE id = ?1 LIMIT 1')
+    .bind('shopee_hot_pool')
+    .first();
+  let snap = null;
+  if (row && row.config_json) {
+    try {
+      snap = JSON.parse(row.config_json);
+    } catch {
+      snap = null;
+    }
+  }
+  if (!snap) {
+    return await rebuildShopeeHotPool(env);
+  }
+  if (refreshIfStale && Number(snap.totalCount || 0) > 0) {
+    const builtMs = snap.builtAt ? Date.parse(snap.builtAt) : 0;
+    if (!Number.isFinite(builtMs) || Date.now() - builtMs > SHOPEE_HOT_POOL_TTL_MS) {
+      return await rebuildShopeeHotPool(env);
+    }
+  }
+  return snap;
+}
+
+async function resolveShopeeMatchForNoteWorker(env, slug, refs = []) {
+  await ensureShopeeProductsTable(env);
+  const { results: activeRows } = await env.DB.prepare(
+    `SELECT * FROM shopee_products
+     WHERE enabled = 1
+     ORDER BY sort_order ASC, created_at ASC
+     LIMIT ?1`
+  )
+    .bind(MAX_D1_SHOPEE_CATALOG)
+    .all();
+  const activeItems = (activeRows || []).map((r, idx) => mapShopeeProductRowToItem(r, idx + 1));
+  if (activeItems.length === 0) {
+    return { items: [], catalogTotal: 0 };
+  }
+
+  const pickedMap = new Map();
+  const addPicked = (it) => {
+    if (it && !pickedMap.has(it.id)) pickedMap.set(it.id, it);
+  };
+
+  for (const ref of refs.slice(0, 12)) {
+    const resolved = resolveManualRefFromItemsWorker(activeItems, ref);
+    if (resolved) addPicked(resolved);
+  }
+
+  if (slug) {
+    const noteRow = await env.DB.prepare(
+      `SELECT slug, title, content_md, tags_json
+       FROM notes
+       WHERE slug = ?1 AND status = 'published'
+       LIMIT 1`
+    )
+      .bind(slug)
+      .first();
+    if (noteRow) {
+      const profile = extractNoteSearchProfileWorker(noteRow);
+      for (const mRef of profile.manualRefs) {
+        const resolved = resolveManualRefFromItemsWorker(activeItems, mRef);
+        if (resolved) addPicked(resolved);
+      }
+      const scored = [];
+      for (const item of activeItems) {
+        const res = scoreShopeeItemForNoteWorker(item, profile);
+        if (res.score >= 65) {
+          scored.push({ item, score: res.score, exactMatchCount: res.exactMatchCount });
+        }
+      }
+      scored.sort((a, b) => b.score - a.score || b.exactMatchCount - a.exactMatchCount);
+      for (const cand of scored.slice(0, 3)) {
+        addPicked(cand.item);
+      }
+      if (scored.length === 0) {
+        const fallback = activeItems.find((it) => it.isFallbackGlobal) || activeItems[0];
+        if (fallback) addPicked(fallback);
+      }
+    }
+  }
+
+  return {
+    items: Array.from(pickedMap.values()).slice(0, 8),
+    catalogTotal: activeItems.length,
+  };
+}
+
+async function purgeShopeeMatchCacheForSlug(request, env, slug) {
+  try {
+    if (typeof caches === 'undefined' || !caches.default || !slug) return;
+    const workerOrigin = new URL(request.url).origin;
+    await caches.default.delete(
+      new Request(`${workerOrigin}/api/shopee/match?slug=${encodeURIComponent(slug)}`)
+    );
+  } catch {
+    // ignore cache purge errors
+  }
 }
 
 const DEFAULT_COMMENTS_CONFIG = {
@@ -3140,14 +4001,19 @@ export default {
       return jsonResponse({ error: 'Origin tidak diizinkan.' }, 403, request, env);
     }
 
-    // 1. Health Check & Versi Script Worker
+    // 1. Health Check, Versi Script Worker & Auto-Bootstrap Tabel Shopee D1
     if (path === '/api/health' && request.method === 'GET') {
+      const shopeeBootstrap = await ensureShopeeProductsTable(env)
+        .then((res) => res)
+        .catch(() => ({ ok: false, table: 'shopee_products', indexes: [] }));
       return jsonResponse(
         {
           ok: true,
           mode: 'cloudflare-d1',
           version: WORKER_SCRIPT_VERSION,
-          endpoints: ['notes', 'images', 'config', 'seo-meta', 'comments', 'stats', 'sitemap'],
+          shopeeTableReady: Boolean(shopeeBootstrap?.ok),
+          shopeeIndexes: shopeeBootstrap?.indexes || [],
+          endpoints: ['notes', 'images', 'config', 'seo-meta', 'comments', 'stats', 'sitemap', 'shopee'],
         },
         200,
         request,
@@ -3371,6 +4237,16 @@ export default {
 
       await syncD1CachedFrontpageTextMeta(env).catch(() => {});
       await purgeArticleCommentCaches(request, env, slug, {}).catch(() => {});
+      await purgeShopeeMatchCacheForSlug(request, env, slug).catch(() => {});
+      try {
+        await ensureShopeeProductsTable(env);
+        const cntRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM shopee_products').first();
+        if (Number(cntRow?.cnt || 0) > 0) {
+          await rebuildShopeeHotPool(env);
+        }
+      } catch {
+        // Jangan gagalkan penyimpanan artikel jika tabel shopee belum siap
+      }
 
       const saved = await env.DB.prepare('SELECT * FROM notes WHERE slug = ?1 LIMIT 1')
         .bind(slug)
@@ -3404,6 +4280,16 @@ export default {
       }
       await syncD1CachedFrontpageTextMeta(env).catch(() => {});
       await purgeArticleCommentCaches(request, env, slug, {}).catch(() => {});
+      await purgeShopeeMatchCacheForSlug(request, env, slug).catch(() => {});
+      try {
+        await ensureShopeeProductsTable(env);
+        const cntRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM shopee_products').first();
+        if (Number(cntRow?.cnt || 0) > 0) {
+          await rebuildShopeeHotPool(env);
+        }
+      } catch {
+        // ignore
+      }
       return jsonResponse({ ok: true }, 200, request, env);
     }
 
@@ -4056,13 +4942,20 @@ export default {
     if (path === '/api/config' && request.method === 'GET') {
       try {
         await ensureSiteConfigTable(env);
-        const row = await env.DB.prepare(
-          'SELECT config_json, updated_at FROM site_config WHERE id = ?1 LIMIT 1'
-        )
-          .bind('default')
-          .first();
+        await ensureShopeeProductsTable(env);
 
-        if (!row) {
+        const { results: cfgRows } = await env.DB.prepare(
+          "SELECT id, config_json, updated_at FROM site_config WHERE id IN ('default', 'shopee_hot_pool')"
+        ).all();
+
+        let defaultRow = null;
+        let hotPoolRow = null;
+        for (const r of cfgRows || []) {
+          if (r.id === 'default') defaultRow = r;
+          if (r.id === 'shopee_hot_pool') hotPoolRow = r;
+        }
+
+        if (!defaultRow) {
           return jsonResponse({ config: null, updatedAt: null }, 200, request, env, {
             'Cache-Control': 'no-store',
           });
@@ -4070,12 +4963,58 @@ export default {
 
         let parsed = null;
         try {
-          parsed = JSON.parse(row.config_json);
+          parsed = JSON.parse(defaultRow.config_json);
         } catch {
           parsed = null;
         }
+
+        if (parsed && typeof parsed === 'object') {
+          let hotPool = null;
+          if (hotPoolRow && hotPoolRow.config_json) {
+            try {
+              hotPool = JSON.parse(hotPoolRow.config_json);
+            } catch {
+              hotPool = null;
+            }
+          }
+
+          if (!hotPool) {
+            await migrateLegacyShopeeItemsIfEmpty(env, parsed?.site?.shopeeRotator).catch(() => {});
+            hotPool = await rebuildShopeeHotPool(env).catch(() => null);
+          } else if (Number(hotPool.totalCount || 0) > 0) {
+            const builtMs = hotPool.builtAt ? Date.parse(hotPool.builtAt) : 0;
+            if (!Number.isFinite(builtMs) || Date.now() - builtMs > SHOPEE_HOT_POOL_TTL_MS) {
+              hotPool = await rebuildShopeeHotPool(env).catch(() => hotPool);
+            }
+          }
+
+          if (hotPool && parsed.site) {
+            const baseRotator =
+              parsed.site.shopeeRotator && typeof parsed.site.shopeeRotator === 'object'
+                ? parsed.site.shopeeRotator
+                : {};
+            const hasD1Catalog = Number(hotPool.totalCount || 0) > 0;
+            const resolvedItems = hasD1Catalog
+              ? Array.isArray(hotPool.items)
+                ? hotPool.items
+                : []
+              : Array.isArray(baseRotator.items)
+              ? baseRotator.items
+              : [];
+            parsed.site.shopeeRotator = {
+              ...baseRotator,
+              items: resolvedItems,
+              catalogTotal: Number(hotPool.totalCount || resolvedItems.length || 0),
+              hotPoolLimit: SHOPEE_HOT_POOL_LIMIT,
+              hotPoolUpdatedAt: hotPool.builtAt || null,
+              hotPoolPopularCount: Number(hotPool.popularNotesCount || 0),
+              hotPoolRecentCount: Number(hotPool.recentNotesCount || 0),
+            };
+          }
+        }
+
         return jsonResponse(
-          { config: parsed, updatedAt: row.updated_at || null },
+          { config: parsed, updatedAt: defaultRow.updated_at || null },
           200,
           request,
           env,
@@ -4105,6 +5044,8 @@ export default {
       }
 
       await ensureSiteConfigTable(env);
+      await ensureShopeeProductsTable(env);
+
       const existingRow = await env.DB.prepare(
         'SELECT config_json FROM site_config WHERE id = ?1 LIMIT 1'
       )
@@ -4120,6 +5061,32 @@ export default {
       }
 
       const cleanConfig = sanitizeSiteConfigPayload(body, existingObj);
+      const incomingShopeeRotator = cleanConfig?.site?.shopeeRotator;
+
+      // Auto-migrasi sekali saja bila tabel shopee_products masih kosong namun payload lama membawa items
+      await migrateLegacyShopeeItemsIfEmpty(
+        env,
+        incomingShopeeRotator?.items?.length ? incomingShopeeRotator : existingObj?.site?.shopeeRotator
+      ).catch(() => {});
+
+      const hotPool = await getHotPoolSnapshotSafe(env, { refreshIfStale: false }).catch(() => null);
+
+      // Simpan pengaturan global Shopee di site_config TANPA membebani config_json dengan daftar produk
+      const configToStore = {
+        ...cleanConfig,
+        site: {
+          ...(cleanConfig.site || {}),
+          ...(cleanConfig.site?.shopeeRotator
+            ? {
+                shopeeRotator: {
+                  ...cleanConfig.site.shopeeRotator,
+                  items: [],
+                },
+              }
+            : {}),
+        },
+      };
+
       const now = new Date().toISOString();
 
       await env.DB.prepare(
@@ -4129,7 +5096,7 @@ export default {
            config_json = excluded.config_json,
            updated_at = excluded.updated_at`
       )
-        .bind('default', JSON.stringify(cleanConfig), now)
+        .bind('default', JSON.stringify(configToStore), now)
         .run();
 
       const prevFrontpageImg = String(existingObj?.site?.frontpageOgImage || '').trim();
@@ -4138,9 +5105,515 @@ export default {
         await cleanupUnusedD1Image(env, prevFrontpageImg).catch(() => {});
       }
 
-      return jsonResponse({ ok: true, config: cleanConfig, updatedAt: now }, 200, request, env, {
+      const responseConfig = {
+        ...configToStore,
+        site: {
+          ...configToStore.site,
+          ...(configToStore.site?.shopeeRotator && hotPool
+            ? {
+                shopeeRotator: {
+                  ...configToStore.site.shopeeRotator,
+                  items: Array.isArray(hotPool.items) ? hotPool.items : [],
+                  catalogTotal: Number(hotPool.totalCount || 0),
+                  hotPoolLimit: SHOPEE_HOT_POOL_LIMIT,
+                  hotPoolUpdatedAt: hotPool.builtAt || now,
+                  hotPoolPopularCount: Number(hotPool.popularNotesCount || 0),
+                  hotPoolRecentCount: Number(hotPool.recentNotesCount || 0),
+                },
+              }
+            : {}),
+        },
+      };
+
+      return jsonResponse({ ok: true, config: responseConfig, updatedAt: now }, 200, request, env, {
         'Cache-Control': 'no-store',
       });
+    }
+
+    // 12a. Katalog Shopee Affiliate Skala Besar (D1 Terpisah + Hot Pool 70)
+    if (path === '/api/shopee/products' && request.method === 'GET') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) return authCheck.response;
+
+      await ensureShopeeProductsTable(env);
+
+      // Pastikan item legacy ter-migrasi jika tabel shopee_products masih kosong
+      const cntInit = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM shopee_products').first();
+      if (Number(cntInit?.cnt || 0) === 0) {
+        const defRow = await env.DB.prepare(
+          'SELECT config_json FROM site_config WHERE id = ?1 LIMIT 1'
+        )
+          .bind('default')
+          .first()
+          .catch(() => null);
+        if (defRow?.config_json) {
+          try {
+            const parsedDef = JSON.parse(defRow.config_json);
+            await migrateLegacyShopeeItemsIfEmpty(env, parsedDef?.site?.shopeeRotator);
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      const exportMode = url.searchParams.get('export') === 'all';
+      const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+      const rawPage = Number(url.searchParams.get('page') || 1);
+      const rawLimit = Number(url.searchParams.get('limit') || 25);
+      const page = Number.isFinite(rawPage) ? Math.max(1, Math.round(rawPage)) : 1;
+      const limit = exportMode
+        ? MAX_D1_SHOPEE_CATALOG
+        : Number.isFinite(rawLimit)
+        ? Math.max(1, Math.min(250, Math.round(rawLimit)))
+        : 25;
+      const offset = exportMode ? 0 : (page - 1) * limit;
+
+      const summaryRow = await env.DB.prepare(
+        `SELECT
+           COUNT(*) AS total,
+           COALESCE(SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END), 0) AS activeCount,
+           COALESCE(SUM(CASE WHEN enabled = 1 AND is_fallback_global = 1 THEN 1 ELSE 0 END), 0) AS fallbackCount
+         FROM shopee_products`
+      ).first();
+
+      let filteredTotal = Number(summaryRow?.total || 0);
+      let rows = [];
+      if (q && !exportMode) {
+        const likePattern = `%${q}%`;
+        const fCntRow = await env.DB.prepare(
+          `SELECT COUNT(*) AS cnt FROM shopee_products
+           WHERE LOWER(title) LIKE ?1 OR LOWER(description) LIKE ?1 OR LOWER(product_url) LIKE ?1 OR LOWER(target_tags_json) LIKE ?1 OR LOWER(id) LIKE ?1`
+        )
+          .bind(likePattern)
+          .first();
+        filteredTotal = Number(fCntRow?.cnt || 0);
+        const { results } = await env.DB.prepare(
+          `SELECT * FROM shopee_products
+           WHERE LOWER(title) LIKE ?1 OR LOWER(description) LIKE ?1 OR LOWER(product_url) LIKE ?1 OR LOWER(target_tags_json) LIKE ?1 OR LOWER(id) LIKE ?1
+           ORDER BY sort_order ASC, created_at ASC
+           LIMIT ?2 OFFSET ?3`
+        )
+          .bind(likePattern, limit, offset)
+          .all();
+        rows = results || [];
+      } else {
+        const { results } = await env.DB.prepare(
+          `SELECT * FROM shopee_products
+           ORDER BY sort_order ASC, created_at ASC
+           LIMIT ?1 OFFSET ?2`
+        )
+          .bind(limit, offset)
+          .all();
+        rows = results || [];
+      }
+
+      const hotPool = await getHotPoolSnapshotSafe(env, { refreshIfStale: false }).catch(() => null);
+      const items = rows.map((r, idx) => mapShopeeProductRowToItem(r, offset + idx + 1));
+
+      return jsonResponse(
+        {
+          items,
+          total: Number(summaryRow?.total || 0),
+          filteredTotal,
+          activeCount: Number(summaryRow?.activeCount || 0),
+          fallbackCount: Number(summaryRow?.fallbackCount || 0),
+          page,
+          limit,
+          totalPages: Math.max(1, Math.ceil(filteredTotal / Math.max(1, limit))),
+          hotPoolItems: Array.isArray(hotPool?.items) ? hotPool.items : [],
+          hotPoolStats: hotPool
+            ? {
+                count: Array.isArray(hotPool.items) ? hotPool.items.length : 0,
+                limit: SHOPEE_HOT_POOL_LIMIT,
+                popularNotesCount: Number(hotPool.popularNotesCount || 0),
+                recentNotesCount: Number(hotPool.recentNotesCount || 0),
+                builtAt: hotPool.builtAt || null,
+              }
+            : null,
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (path === '/api/shopee/products' && request.method === 'POST') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) return authCheck.response;
+
+      let body;
+      try {
+        body = await readJsonWithLimit(request, MAX_SHOPEE_BULK_PAYLOAD_BYTES);
+      } catch (err) {
+        if (err && err.message === 'PAYLOAD_TOO_LARGE') {
+          return jsonResponse({ error: 'Payload produk Shopee melebihi 1 MB.' }, 413, request, env);
+        }
+        return jsonResponse({ error: 'Format JSON tidak valid.' }, 400, request, env);
+      }
+
+      await ensureShopeeProductsTable(env);
+
+      const mode =
+        body.mode === 'replace' ? 'replace' : body.mode === 'upsert' ? 'upsert' : 'append';
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const sanitizeOpts = {
+        stripTrackingQueryParams: body.stripTrackingQueryParams !== false,
+        autoMarkEmptyTagAsFallbackGlobal: body.autoMarkEmptyTagAsFallbackGlobal !== false,
+      };
+
+      const nowIso = new Date().toISOString();
+      let startOrder = 1;
+      if (mode === 'replace') {
+        await env.DB.prepare('DELETE FROM shopee_products').run();
+      } else {
+        const maxRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt, COALESCE(MAX(sort_order), 0) AS maxOrder FROM shopee_products'
+        ).first();
+        const existingCount = Number(maxRow?.cnt || 0);
+        if (mode === 'append' && existingCount >= MAX_D1_SHOPEE_CATALOG) {
+          return jsonResponse(
+            {
+              error: `Batas kapasitas katalog D1 tercapai (${MAX_D1_SHOPEE_CATALOG} produk).`,
+            },
+            400,
+            request,
+            env
+          );
+        }
+        startOrder = Number(maxRow?.maxOrder || 0) + 1;
+      }
+
+      const maxAllowedInsert =
+        mode === 'replace' ? MAX_D1_SHOPEE_CATALOG : MAX_D1_SHOPEE_CATALOG;
+      const toWrite = [];
+      for (let i = 0; i < Math.min(rawItems.length, maxAllowedInsert); i++) {
+        const clean = sanitizeShopeeProductItemWorker(rawItems[i], i, sanitizeOpts);
+        if (!clean) continue;
+        toWrite.push({
+          ...clean,
+          sortOrder:
+            mode === 'upsert' && Number(rawItems[i]?.catalogIndex) >= 1
+              ? Math.round(Number(rawItems[i].catalogIndex))
+              : startOrder + toWrite.length,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      if (toWrite.length > 0) {
+        await batchInsertShopeeProducts(env, toWrite);
+      }
+
+      const hotPool = await rebuildShopeeHotPool(env);
+      return jsonResponse(
+        {
+          ok: true,
+          savedCount: toWrite.length,
+          total: hotPool.totalCount,
+          activeCount: hotPool.activeCount,
+          hotPoolItems: hotPool.items,
+          hotPoolStats: {
+            count: hotPool.items.length,
+            limit: SHOPEE_HOT_POOL_LIMIT,
+            popularNotesCount: hotPool.popularNotesCount,
+            recentNotesCount: hotPool.recentNotesCount,
+            builtAt: hotPool.builtAt,
+          },
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (path.startsWith('/api/shopee/products/') && request.method === 'PATCH') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) return authCheck.response;
+
+      const targetId = decodeURIComponent(path.replace('/api/shopee/products/', ''))
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!targetId) {
+        return jsonResponse({ error: 'ID produk tidak valid.' }, 400, request, env);
+      }
+
+      let body;
+      try {
+        body = await readJsonWithLimit(request, MAX_SMALL_PAYLOAD_BYTES * 2);
+      } catch {
+        return jsonResponse({ error: 'Payload JSON tidak valid.' }, 400, request, env);
+      }
+
+      await ensureShopeeProductsTable(env);
+      const existingRow = await env.DB.prepare(
+        'SELECT * FROM shopee_products WHERE id = ?1 LIMIT 1'
+      )
+        .bind(targetId)
+        .first();
+      if (!existingRow) {
+        return jsonResponse({ error: 'Produk tidak ditemukan di D1.' }, 404, request, env);
+      }
+
+      const currentItem = mapShopeeProductRowToItem(existingRow, existingRow.sort_order);
+      const merged = {
+        ...currentItem,
+        ...(body.item && typeof body.item === 'object' ? body.item : body),
+        id: targetId,
+      };
+      const clean = sanitizeShopeeProductItemWorker(merged, 0, {
+        stripTrackingQueryParams: body.stripTrackingQueryParams !== false,
+        autoMarkEmptyTagAsFallbackGlobal: false,
+      });
+      if (!clean) {
+        return jsonResponse(
+          { error: 'URL Shopee atau judul produk tidak valid setelah pembaruan.' },
+          400,
+          request,
+          env
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `UPDATE shopee_products
+         SET enabled = ?1,
+             product_url = ?2,
+             title = ?3,
+             description = ?4,
+             image_url = ?5,
+             target_tags_json = ?6,
+             cta_label = ?7,
+             badge = ?8,
+             is_fallback_global = ?9,
+             updated_at = ?10
+         WHERE id = ?11`
+      )
+        .bind(
+          clean.enabled ? 1 : 0,
+          clean.productUrl,
+          clean.title,
+          clean.description,
+          clean.imageUrl,
+          JSON.stringify(clean.targetTags || []),
+          clean.ctaLabel,
+          clean.badge || '',
+          clean.isFallbackGlobal ? 1 : 0,
+          nowIso,
+          targetId
+        )
+        .run();
+
+      const hotPool =
+        body.skipRebuild === true ? null : await rebuildShopeeHotPool(env).catch(() => null);
+
+      return jsonResponse(
+        {
+          ok: true,
+          item: { ...clean, catalogIndex: currentItem.catalogIndex },
+          ...(hotPool
+            ? {
+                hotPoolItems: hotPool.items,
+                hotPoolStats: {
+                  count: hotPool.items.length,
+                  limit: SHOPEE_HOT_POOL_LIMIT,
+                  popularNotesCount: hotPool.popularNotesCount,
+                  recentNotesCount: hotPool.recentNotesCount,
+                  builtAt: hotPool.builtAt,
+                },
+              }
+            : {}),
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (
+      (path === '/api/shopee/products' || path.startsWith('/api/shopee/products/')) &&
+      request.method === 'DELETE'
+    ) {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) return authCheck.response;
+
+      await ensureShopeeProductsTable(env);
+
+      if (path === '/api/shopee/products') {
+        if (url.searchParams.get('all') !== '1') {
+          return jsonResponse({ error: 'Konfirmasi ?all=1 diperlukan.' }, 400, request, env);
+        }
+        await env.DB.prepare('DELETE FROM shopee_products').run();
+      } else {
+        const targetId = decodeURIComponent(path.replace('/api/shopee/products/', ''))
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!targetId) {
+          return jsonResponse({ error: 'ID produk tidak valid.' }, 400, request, env);
+        }
+        await env.DB.prepare('DELETE FROM shopee_products WHERE id = ?1').bind(targetId).run();
+      }
+
+      const hotPool = await rebuildShopeeHotPool(env);
+      return jsonResponse(
+        {
+          ok: true,
+          total: hotPool.totalCount,
+          activeCount: hotPool.activeCount,
+          hotPoolItems: hotPool.items,
+          hotPoolStats: {
+            count: hotPool.items.length,
+            limit: SHOPEE_HOT_POOL_LIMIT,
+            popularNotesCount: hotPool.popularNotesCount,
+            recentNotesCount: hotPool.recentNotesCount,
+            builtAt: hotPool.builtAt,
+          },
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (path === '/api/shopee/bootstrap' && request.method === 'POST') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) return authCheck.response;
+
+      let body = {};
+      try {
+        body = await readJsonWithLimit(request, MAX_SMALL_PAYLOAD_BYTES);
+      } catch {
+        body = {};
+      }
+
+      const bootstrapRes = await ensureShopeeProductsTable(env, { force: true });
+      const verified = await verifyShopeeTableBootstrap(env).catch(() => ({
+        tableExists: true,
+        indexes: bootstrapRes.indexes,
+        objects: [],
+      }));
+
+      let migratedLegacy = false;
+      try {
+        await ensureSiteConfigTable(env);
+        const defRow = await env.DB.prepare('SELECT config_json FROM site_config WHERE id = ?1 LIMIT 1')
+          .bind('default')
+          .first();
+        if (defRow?.config_json) {
+          const parsedDef = JSON.parse(defRow.config_json);
+          migratedLegacy = await migrateLegacyShopeeItemsIfEmpty(env, parsedDef?.site?.shopeeRotator);
+        }
+      } catch {
+        migratedLegacy = false;
+      }
+
+      const hotPool =
+        body.rebuildHotPool === true
+          ? await rebuildShopeeHotPool(env)
+          : await getHotPoolSnapshotSafe(env, { refreshIfStale: false });
+
+      return jsonResponse(
+        {
+          ok: Boolean(bootstrapRes.ok && verified.tableExists),
+          table: 'shopee_products',
+          indexes: verified.indexes.length ? verified.indexes : bootstrapRes.indexes,
+          migratedLegacy,
+          total: Number(hotPool?.totalCount || 0),
+          activeCount: Number(hotPool?.activeCount || 0),
+          hotPoolItems: Array.isArray(hotPool?.items) ? hotPool.items : [],
+          hotPoolStats: hotPool
+            ? {
+                count: Array.isArray(hotPool.items) ? hotPool.items.length : 0,
+                limit: SHOPEE_HOT_POOL_LIMIT,
+                popularNotesCount: Number(hotPool.popularNotesCount || 0),
+                recentNotesCount: Number(hotPool.recentNotesCount || 0),
+                builtAt: hotPool.builtAt || null,
+              }
+            : null,
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (path === '/api/shopee/rebuild-hot-pool' && request.method === 'POST') {
+      const authCheck = await requireAdminAuth(request, env);
+      if (!authCheck.ok) return authCheck.response;
+
+      const hotPool = await rebuildShopeeHotPool(env);
+      return jsonResponse(
+        {
+          ok: true,
+          total: hotPool.totalCount,
+          activeCount: hotPool.activeCount,
+          hotPoolItems: hotPool.items,
+          hotPoolStats: {
+            count: hotPool.items.length,
+            limit: SHOPEE_HOT_POOL_LIMIT,
+            popularNotesCount: hotPool.popularNotesCount,
+            recentNotesCount: hotPool.recentNotesCount,
+            builtAt: hotPool.builtAt,
+          },
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (path === '/api/shopee/match' && request.method === 'GET') {
+      const slug = String(url.searchParams.get('slug') || '')
+        .trim()
+        .toLowerCase();
+      if (slug && !isValidSlug(slug)) {
+        return jsonResponse({ error: 'Slug artikel tidak valid.' }, 400, request, env);
+      }
+      const rawRefs = String(url.searchParams.get('refs') || '');
+      const refs = rawRefs
+        .split(',')
+        .map((r) => r.trim())
+        .filter(Boolean)
+        .slice(0, 12);
+
+      const cacheUrl = `${url.origin}/api/shopee/match?slug=${encodeURIComponent(slug)}${
+        refs.length > 0 ? `&refs=${encodeURIComponent(refs.join(','))}` : ''
+      }`;
+      if (typeof caches !== 'undefined' && caches.default) {
+        try {
+          const cached = await caches.default.match(new Request(cacheUrl));
+          if (cached) {
+            const headers = new Headers(cached.headers);
+            for (const [k, v] of Object.entries(corsHeaders(request, env))) {
+              headers.set(k, v);
+            }
+            return new Response(cached.body, { status: cached.status, headers });
+          }
+        } catch {
+          // Lanjut ambil langsung dari D1
+        }
+      }
+
+      const result = await resolveShopeeMatchForNoteWorker(env, slug, refs).catch(() => ({
+        items: [],
+        catalogTotal: 0,
+      }));
+      const resp = jsonResponse(result, 200, request, env, {
+        'Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600',
+      });
+      if (typeof caches !== 'undefined' && caches.default) {
+        try {
+          await caches.default.put(new Request(cacheUrl), resp.clone());
+        } catch {
+          // Abaikan kegagalan cache write
+        }
+      }
+      return resp;
     }
 
     // 12b. Metadata OG / WhatsApp / SEO Dinamis untuk Edge Function (GET publik)

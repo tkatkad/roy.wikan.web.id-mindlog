@@ -20,6 +20,7 @@ interface ShopeeAffiliateCardProps {
   noteSlug: string;
   placement?: 'mid' | 'bottom';
   variantOverride?: 'card' | 'link';
+  hookText?: string;
   language?: SiteLanguage;
   previewMode?: boolean;
 }
@@ -30,6 +31,7 @@ export function ShopeeAffiliateCard({
   noteSlug,
   placement = 'bottom',
   variantOverride,
+  hookText,
   language = 'id-ID',
   previewMode = false,
 }: ShopeeAffiliateCardProps) {
@@ -46,7 +48,8 @@ export function ShopeeAffiliateCard({
     stripTrackingQueryParams: rotator.stripTrackingQueryParams,
   });
 
-  if (!built.href) return null;
+  const resolvedHref = built.href || (previewMode ? item.productUrl : '');
+  if (!resolvedHref) return null;
 
   const hasValidImage = Boolean(item.imageUrl?.trim()) && !imgFailed;
   // Jika url_gambar kosong atau rusak, jangan pernah merender <img> rusak: gunakan Link / Callout Ringan
@@ -66,6 +69,7 @@ export function ShopeeAffiliateCard({
 
   const ctaText =
     item.ctaLabel?.trim() || (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID);
+  const trimmedHook = hookText?.trim() || '';
 
   if (resolvedMode === 'link') {
     return (
@@ -76,8 +80,14 @@ export function ShopeeAffiliateCard({
         data-no-lightbox="true"
         className={`${
           previewMode ? 'my-0' : 'my-8'
-        } not-prose rounded-xl border border-orange-200/85 dark:border-orange-900/60 bg-gradient-to-r from-orange-50/85 via-amber-50/45 to-white dark:from-orange-950/30 dark:via-slate-900/70 dark:to-slate-900/85 px-4 py-3.5 shadow-2xs`}
+        } not-prose rounded-xl border border-orange-200/85 dark:border-orange-900/60 bg-gradient-to-r from-orange-50/85 via-amber-50/45 to-white dark:from-orange-950/30 dark:via-slate-900/70 dark:to-slate-900/85 px-4 py-3.5 shadow-2xs space-y-2.5`}
       >
+        {trimmedHook && (
+          <p className="text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-200 leading-relaxed border-l-2 border-orange-400 dark:border-orange-500 pl-2.5">
+            {trimmedHook}
+          </p>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
             {showTransparency && (
@@ -90,7 +100,7 @@ export function ShopeeAffiliateCard({
             )}
             <p className="text-sm font-display font-bold text-slate-900 dark:text-slate-100 leading-snug">
               <a
-                href={built.href}
+                href={resolvedHref}
                 target="_blank"
                 rel="sponsored noopener noreferrer"
                 className="hover:text-orange-700 dark:hover:text-orange-300 underline decoration-orange-300/70 underline-offset-2 transition-colors"
@@ -106,7 +116,7 @@ export function ShopeeAffiliateCard({
           </div>
 
           <a
-            href={built.href}
+            href={resolvedHref}
             target="_blank"
             rel="sponsored noopener noreferrer"
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 dark:bg-orange-500 dark:hover:bg-orange-400 text-white dark:text-slate-950 text-xs font-bold whitespace-nowrap shrink-0 shadow-2xs transition-colors"
@@ -130,7 +140,7 @@ export function ShopeeAffiliateCard({
       } not-prose rounded-2xl border border-orange-200/90 dark:border-orange-900/65 bg-gradient-to-br from-orange-50/80 via-white to-amber-50/40 dark:from-orange-950/30 dark:via-slate-900/80 dark:to-slate-900/90 p-4 sm:p-5 shadow-xs`}
     >
       {showTransparency && (
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-orange-700 dark:text-orange-300 select-none">
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
             <span>{transparencyLabel}</span>
@@ -138,9 +148,15 @@ export function ShopeeAffiliateCard({
         </div>
       )}
 
+      {trimmedHook && (
+        <p className="mb-3 text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-200 leading-relaxed rounded-lg bg-orange-100/60 dark:bg-orange-950/40 border border-orange-200/70 dark:border-orange-900/50 px-3 py-2">
+          {trimmedHook}
+        </p>
+      )}
+
       <div className="flex items-start gap-3.5 sm:gap-4">
         <a
-          href={built.href}
+          href={resolvedHref}
           target="_blank"
           rel="sponsored noopener noreferrer"
           tabIndex={-1}
@@ -163,7 +179,7 @@ export function ShopeeAffiliateCard({
           <div className="space-y-1">
             <h4 className="text-sm sm:text-base font-display font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
               <a
-                href={built.href}
+                href={resolvedHref}
                 target="_blank"
                 rel="sponsored noopener noreferrer"
                 className="hover:text-orange-700 dark:hover:text-orange-300 transition-colors"
@@ -195,7 +211,7 @@ export function ShopeeAffiliateCard({
             )}
 
             <a
-              href={built.href}
+              href={resolvedHref}
               target="_blank"
               rel="sponsored noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 dark:bg-orange-500 dark:hover:bg-orange-400 text-white dark:text-slate-950 text-xs font-bold whitespace-nowrap shadow-2xs transition-colors"

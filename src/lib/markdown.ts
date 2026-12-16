@@ -1,6 +1,14 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import type { ContentSegment, LockedBlock, Note, NoteStatus, WidgetBlock } from '../types/note';
+import type {
+  ContentSegment,
+  LockedBlock,
+  Note,
+  NoteStatus,
+  ShopeeBlock,
+  ShopeeRotatorDisplayMode,
+  WidgetBlock,
+} from '../types/note';
 import { normalizeArticleVisibility } from './articleVisibility';
 
 // Konfigurasi marked agar aman dan mendukung GFM (tabel, strikethrough, task list)
@@ -55,10 +63,167 @@ function parseWidgetAttributes(attrString: string | undefined): {
   return result;
 }
 
+function clampShopeeText(raw: string | undefined, maxLen: number): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLen).trim() || undefined;
+}
+
+function normalizeShopeeModeToken(raw: string | undefined): ShopeeRotatorDisplayMode | undefined {
+  const token = (raw || '').trim().toLowerCase();
+  if (token === 'card' || token === 'kartu') return 'card';
+  if (token === 'link' || token === 'strip' || token === 'callout') return 'link';
+  if (token === 'auto' || token === 'otomatis') return 'auto';
+  return undefined;
+}
+
+function normalizeShortcodeInputPunctuation(raw: string): string {
+  return String(raw || '')
+    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\uFF5C/g, '|')
+    .replace(/\uFF1A/g, ':');
+}
+
+function parseShopeeAttributes(
+  attrString: string | undefined
+): Omit<ShopeeBlock, 'rawBlock'> {
+  if (!attrString) return {};
+  const normalizedAttrs = normalizeShortcodeInputPunctuation(attrString);
+  const pick = (key: string): string | undefined => {
+    const re = new RegExp(`\\b${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+    const m = normalizedAttrs.match(re);
+    return m?.[1] ?? m?.[2];
+  };
+
+  return {
+    id: clampShopeeText(pick('id') || pick('produk') || pick('product'), 48),
+    hook: clampShopeeText(pick('hook') || pick('pengantar'), 260),
+    title: clampShopeeText(pick('title') || pick('judul'), 140),
+    desc: clampShopeeText(pick('desc') || pick('deskripsi'), 400),
+    cta: clampShopeeText(pick('cta') || pick('tombol'), 80),
+    badge: clampShopeeText(pick('badge') || pick('label'), 32),
+    mode: normalizeShopeeModeToken(pick('mode') || pick('gaya') || pick('style')),
+  };
+}
+
+function isExplicitShopeeProductRef(token: string): boolean {
+  const t = token.trim();
+  if (!t) return false;
+  if (/^#[^\s|:]{1,48}$/.test(t)) return true;
+  if (/^\d{1,4}$/.test(t)) return true;
+  if (/^auto$/i.test(t)) return true;
+  if (/^shp-[a-zA-Z0-9_-]{1,44}$/i.test(t)) return true;
+  return false;
+}
+
+function parseUnderscoreShopeeParts(
+  rawHeader: string | undefined,
+  payloadLines: string[] = []
+): Omit<ShopeeBlock, 'rawBlock'> {
+  const trimmedHeader = normalizeShortcodeInputPunctuation(rawHeader || '').trim();
+
+  // Mendukung juga bentuk atribut kurung kurawal di dalam ___sh{...}___
+  if (trimmedHeader.startsWith('{') && trimmedHeader.endsWith('}')) {
+    return parseShopeeAttributes(trimmedHeader.slice(1, -1));
+  }
+
+  let id: string | undefined;
+  let hook: string | undefined;
+  let title: string | undefined;
+  let desc: string | undefined;
+  let cta: string | undefined;
+  let badge: string | undefined;
+  let mode: ShopeeRotatorDisplayMode | undefined;
+
+  if (trimmedHeader) {
+    const segs = trimmedHeader.split('|').map((s) => s.trim());
+    const first = segs[0] || '';
+
+    // Bentuk 1: ___sh | Hook | CTA | Badge___
+    if (!first) {
+      hook = clampShopeeText(segs[1], 260);
+      cta = clampShopeeText(segs[2], 80);
+      badge = clampShopeeText(segs[3], 32);
+    } else if (first.startsWith(':')) {
+      // Bentuk 2: ___sh: Hook langsung___ atau ___sh: Hook | CTA___
+      hook = clampShopeeText(first.slice(1), 260);
+      cta = clampShopeeText(segs[1], 80);
+      badge = clampShopeeText(segs[2], 32);
+    } else {
+      const colonIdx = first.indexOf(':');
+      const beforeColon = colonIdx > 0 ? first.slice(0, colonIdx).trim() : '';
+      const afterColon = colonIdx > 0 ? first.slice(colonIdx + 1).trim() : '';
+
+      if (beforeColon && isExplicitShopeeProductRef(beforeColon)) {
+        // Bentuk 3: ___sh #1: Hook | CTA___
+        id = /^auto$/i.test(beforeColon) ? undefined : clampShopeeText(beforeColon, 48);
+        hook = clampShopeeText(afterColon, 260);
+        cta = clampShopeeText(segs[1], 80);
+        badge = clampShopeeText(segs[2], 32);
+      } else if (isExplicitShopeeProductRef(first)) {
+        // Bentuk 4: ___sh #1___ atau ___sh #1 | Hook | CTA | Badge___
+        id = /^auto$/i.test(first) ? undefined : clampShopeeText(first, 48);
+        hook = clampShopeeText(segs[1], 260);
+        cta = clampShopeeText(segs[2], 80);
+        badge = clampShopeeText(segs[3], 32);
+      } else {
+        // Bentuk 5: ___sh Kalimat pengantar langsung | CTA | Badge___
+        hook = clampShopeeText(first, 260);
+        cta = clampShopeeText(segs[1], 80);
+        badge = clampShopeeText(segs[2], 32);
+      }
+    }
+  }
+
+  // Parsing baris isi pada blok ___sh multi-baris
+  if (payloadLines.length > 0) {
+    const freeProse: string[] = [];
+    for (const rawLine of payloadLines) {
+      const line = normalizeShortcodeInputPunctuation(rawLine).trim();
+      if (!line) continue;
+      const kv = line.match(
+        /^(id|produk|product|mode|gaya|style|hook|pengantar|title|judul|desc|deskripsi|cta|tombol|badge|label)\s*:\s*(.+)$/i
+      );
+      if (kv) {
+        const key = kv[1].toLowerCase();
+        const val = kv[2].trim();
+        if (!val) continue;
+        if (key === 'id' || key === 'produk' || key === 'product') {
+          id = /^auto$/i.test(val) ? undefined : clampShopeeText(val, 48);
+        } else if (key === 'mode' || key === 'gaya' || key === 'style') {
+          mode = normalizeShopeeModeToken(val) ?? mode;
+        } else if (key === 'hook' || key === 'pengantar') {
+          hook = clampShopeeText(val, 260);
+        } else if (key === 'title' || key === 'judul') {
+          title = clampShopeeText(val, 140);
+        } else if (key === 'desc' || key === 'deskripsi') {
+          desc = clampShopeeText(val, 400);
+        } else if (key === 'cta' || key === 'tombol') {
+          cta = clampShopeeText(val, 80);
+        } else if (key === 'badge' || key === 'label') {
+          badge = clampShopeeText(val, 32);
+        }
+      } else {
+        freeProse.push(line);
+      }
+    }
+    if (!hook && freeProse.length > 0) {
+      hook = clampShopeeText(freeProse.join(' '), 260);
+    }
+  }
+
+  return { id, hook, title, desc, cta, badge, mode };
+}
+
 /**
  * Memisahkan Markdown menjadi segmen publik (`markdown`), terenkripsi (`locked`),
- * dan widget interaktif terisolasi (`widget`).
- * Memastikan blok terenkripsi dan widget TIDAK PERNAH masuk ke prose/excerpt/TOC/SEO teks mentah.
+ * widget interaktif terisolasi (`widget`), dan sisipan manual Shopee (`shopee`).
+ * Memastikan blok non-markdown TIDAK PERNAH masuk ke prose/excerpt/TOC/SEO teks mentah.
  */
 export function splitContentSegments(contentMd: string): ContentSegment[] {
   const normalized = String(contentMd || '').replace(/\r\n/g, '\n');
@@ -69,7 +234,8 @@ export function splitContentSegments(contentMd: string): ContentSegment[] {
   let activeFenceChar: '`' | '~' | null = null;
   let activeFenceLen = 0;
 
-  let activeBlockType: 'locked' | 'widget' | null = null;
+  let activeBlockType: 'locked' | 'widget' | 'shopee' | null = null;
+  let activeShopeeSyntax: 'colon' | 'underscore' = 'colon';
   let activeBlockAttrs = '';
   let activeBlockRawLines: string[] = [];
   let activeBlockPayloadLines: string[] = [];
@@ -82,13 +248,73 @@ export function splitContentSegments(contentMd: string): ContentSegment[] {
     mdLines = [];
   };
 
+  const finalizeActiveShopeeBlock = () => {
+    const payload = activeBlockPayloadLines.join('\n').trim();
+    const rawBlock = activeBlockRawLines.join('\n');
+    const attrs =
+      activeShopeeSyntax === 'underscore'
+        ? parseUnderscoreShopeeParts(activeBlockAttrs, activeBlockPayloadLines)
+        : parseShopeeAttributes(activeBlockAttrs);
+    const block: ShopeeBlock = {
+      ...attrs,
+      hook:
+        attrs.hook ||
+        (activeShopeeSyntax === 'colon' && payload
+          ? clampShopeeText(payload, 260)
+          : undefined),
+      rawBlock,
+    };
+    segments.push({
+      type: 'shopee',
+      content: '',
+      shopeeBlock: block,
+    });
+    activeBlockType = null;
+    activeShopeeSyntax = 'colon';
+    activeBlockAttrs = '';
+    activeBlockRawLines = [];
+    activeBlockPayloadLines = [];
+  };
+
+  const hasUpcomingShopeeCloser = (fromIdx: number, syntax: 'colon' | 'underscore'): boolean => {
+    const limit = Math.min(lines.length - 1, fromIdx + 12);
+    for (let k = fromIdx; k <= limit; k += 1) {
+      const probe = lines[k].trim();
+      if (syntax === 'underscore' ? /^(?::::|___+)\s*$/.test(probe) : /^:::\s*$/.test(probe)) {
+        return true;
+      }
+      if (/^#{1,6}[ \t]+/.test(probe) || /^(`{3,}|~{3,})/.test(probe)) {
+        return false;
+      }
+    }
+    return false;
+  };
+
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const trimmed = line.trim();
 
     if (activeBlockType) {
+      const isClosing =
+        activeBlockType === 'shopee' && activeShopeeSyntax === 'underscore'
+          ? /^(?::::|___+)\s*$/.test(trimmed)
+          : /^:::\s*$/.test(trimmed);
+
+      // Anti-gagal untuk blok shopee tanpa penutup: jangan makan paragraf/heading berikutnya
+      if (
+        !isClosing &&
+        activeBlockType === 'shopee' &&
+        (activeShopeeSyntax === 'underscore'
+          ? (!trimmed || /^#{1,6}[ \t]+/.test(trimmed)) && !hasUpcomingShopeeCloser(i + 1, 'underscore')
+          : /^#{1,6}[ \t]+/.test(trimmed) && !hasUpcomingShopeeCloser(i + 1, 'colon'))
+      ) {
+        finalizeActiveShopeeBlock();
+        i -= 1;
+        continue;
+      }
+
       activeBlockRawLines.push(line);
-      if (/^:::\s*$/.test(trimmed)) {
+      if (isClosing) {
         const payload = activeBlockPayloadLines.join('\n').trim();
         const rawBlock = activeBlockRawLines.join('\n');
         if (activeBlockType === 'locked') {
@@ -104,7 +330,12 @@ export function splitContentSegments(contentMd: string): ContentSegment[] {
             content: payload,
             lockedBlock: block,
           });
-        } else {
+          activeBlockType = null;
+          activeShopeeSyntax = 'colon';
+          activeBlockAttrs = '';
+          activeBlockRawLines = [];
+          activeBlockPayloadLines = [];
+        } else if (activeBlockType === 'widget') {
           const attrs = parseWidgetAttributes(activeBlockAttrs);
           const block: WidgetBlock = {
             id: attrs.id,
@@ -119,11 +350,14 @@ export function splitContentSegments(contentMd: string): ContentSegment[] {
             content: payload,
             widgetBlock: block,
           });
+          activeBlockType = null;
+          activeShopeeSyntax = 'colon';
+          activeBlockAttrs = '';
+          activeBlockRawLines = [];
+          activeBlockPayloadLines = [];
+        } else {
+          finalizeActiveShopeeBlock();
         }
-        activeBlockType = null;
-        activeBlockAttrs = '';
-        activeBlockRawLines = [];
-        activeBlockPayloadLines = [];
       } else {
         activeBlockPayloadLines.push(line);
       }
@@ -146,11 +380,73 @@ export function splitContentSegments(contentMd: string): ContentSegment[] {
     }
 
     if (!activeFenceChar) {
-      const openerMatch = trimmed.match(/^:::(locked|widget)(?:\{([^}]*)\})?\s*$/);
+      const openerMatch = trimmed.match(
+        /^:::(locked|widget|sh|shopee)(?:\{([^}]*)\})?(\s*:::)?\s*$/i
+      );
       if (openerMatch) {
+        const rawKind = openerMatch[1].toLowerCase();
+        const blockType = (
+          rawKind === 'sh' || rawKind === 'shopee' ? 'shopee' : rawKind
+        ) as 'locked' | 'widget' | 'shopee';
+        const attrRaw = openerMatch[2] || '';
+        const hasSelfClose = Boolean(openerMatch[3]);
+        const shouldAutoCloseShopee =
+          blockType === 'shopee' &&
+          !hasSelfClose &&
+          Boolean(attrRaw.trim()) &&
+          !hasUpcomingShopeeCloser(i + 1, 'colon');
+
+        if (blockType === 'shopee' && (hasSelfClose || shouldAutoCloseShopee)) {
+          flushMarkdown();
+          const attrs = parseShopeeAttributes(attrRaw);
+          segments.push({
+            type: 'shopee',
+            content: '',
+            shopeeBlock: {
+              ...attrs,
+              rawBlock: line,
+            },
+          });
+          continue;
+        }
+        if (!hasSelfClose) {
+          flushMarkdown();
+          activeBlockType = blockType;
+          activeShopeeSyntax = 'colon';
+          activeBlockAttrs = attrRaw;
+          activeBlockRawLines = [line];
+          activeBlockPayloadLines = [];
+          continue;
+        }
+      }
+
+      // Sintaks ringkas ramah penulis & tersembunyi dari pembaca/bot: ___sh___, ___sh #1___, ___sh #1 | Hook | CTA___
+      // Garis horizontal Markdown biasa (`___` saja) maupun kata seperti `___sharon___` tidak cocok sehingga tetap aman.
+      const singleUnderscoreShopee = trimmed.match(
+        /^_{3,}[ \t]*(?:sh|shopee)(?=$|[\s:|{\uFF5C\uFF1A]|_{3,})([\s\S]*?)_{3,}[ \t]*$/i
+      );
+      if (singleUnderscoreShopee) {
         flushMarkdown();
-        activeBlockType = openerMatch[1] as 'locked' | 'widget';
-        activeBlockAttrs = openerMatch[2] || '';
+        const parsed = parseUnderscoreShopeeParts(singleUnderscoreShopee[1]);
+        segments.push({
+          type: 'shopee',
+          content: '',
+          shopeeBlock: {
+            ...parsed,
+            rawBlock: line,
+          },
+        });
+        continue;
+      }
+
+      const multiUnderscoreShopee = trimmed.match(
+        /^_{3,}[ \t]*(?:sh|shopee)(?=$|[\s:|{\uFF5C\uFF1A])([\s\S]*)$/i
+      );
+      if (multiUnderscoreShopee) {
+        flushMarkdown();
+        activeBlockType = 'shopee';
+        activeShopeeSyntax = 'underscore';
+        activeBlockAttrs = multiUnderscoreShopee[1] || '';
         activeBlockRawLines = [line];
         activeBlockPayloadLines = [];
         continue;
@@ -160,8 +456,12 @@ export function splitContentSegments(contentMd: string): ContentSegment[] {
     mdLines.push(line);
   }
 
-  // Fallback jika ada blok pembuka tanpa penutup ::: agar konten tidak hilang saat mengetik di editor
-  if (activeBlockType) {
+  // Fallback aman di akhir dokumen:
+  // - Blok shopee yang lupa ditutup tidak boleh membocorkan teks sintaks mentah ke pembaca/Googlebot
+  // - Blok locked/widget tetap dikembalikan ke editor agar konten penting tidak hilang
+  if (activeBlockType === 'shopee') {
+    finalizeActiveShopeeBlock();
+  } else if (activeBlockType) {
     mdLines.push(...activeBlockRawLines);
   }
   flushMarkdown();
@@ -181,6 +481,258 @@ export function extractWidgetBlocks(contentMd: string): WidgetBlock[] {
 
 export function countWidgetBlocks(contentMd: string): number {
   return extractWidgetBlocks(contentMd).length;
+}
+
+export function extractShopeeBlocks(contentMd: string): ShopeeBlock[] {
+  return splitContentSegments(contentMd)
+    .filter((s): s is ContentSegment & { shopeeBlock: ShopeeBlock } => s.type === 'shopee' && Boolean(s.shopeeBlock))
+    .map((s) => s.shopeeBlock);
+}
+
+export function countShopeeBlocks(contentMd: string): number {
+  return extractShopeeBlocks(contentMd).length;
+}
+
+function escapeShopeeAttrValue(val: string): string {
+  return String(val || '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\{|\}/g, '')
+    .replace(/"/g, '&quot;')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeSimpleShopeeLineText(val: string, maxLen: number): string {
+  return String(val || '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/_{3,}/g, '--')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen)
+    .trim();
+}
+
+export function buildShopeeBlockMarkup(options: {
+  id?: string;
+  simpleId?: string;
+  syntax?: 'simple' | 'structured';
+  hook?: string;
+  title?: string;
+  desc?: string;
+  cta?: string;
+  badge?: string;
+  mode?: ShopeeRotatorDisplayMode;
+}): string {
+  const syntax = options.syntax || 'structured';
+
+  if (syntax === 'simple') {
+    const rawRef = (options.simpleId || options.id || '').trim();
+    const cleanRef =
+      rawRef && rawRef.toLowerCase() !== 'auto'
+        ? rawRef.replace(/[^#a-zA-Z0-9_-]/g, '').trim()
+        : '';
+    const hook = sanitizeSimpleShopeeLineText(options.hook || '', 260);
+    const title = sanitizeSimpleShopeeLineText(options.title || '', 140);
+    const desc = sanitizeSimpleShopeeLineText(options.desc || '', 400);
+    const cta = sanitizeSimpleShopeeLineText(options.cta || '', 80);
+    const badge = sanitizeSimpleShopeeLineText(options.badge || '', 32);
+    const hasCustomMode = Boolean(options.mode && options.mode !== 'auto');
+
+    const canBeSingleLine =
+      !title &&
+      !desc &&
+      !badge &&
+      !hasCustomMode &&
+      !hook.includes('|') &&
+      !cta.includes('|') &&
+      (!cta || Boolean(hook));
+
+    if (canBeSingleLine) {
+      const headerLead = cleanRef ? `sh ${cleanRef}` : 'sh';
+      if (!hook && !cta) {
+        return `___${headerLead}___`;
+      }
+      if (hook && !cta) {
+        return `___${headerLead} | ${hook}___`;
+      }
+      return `___${headerLead} | ${hook} | ${cta}___`;
+    }
+
+    const bodyLines: string[] = [];
+    if (hook) bodyLines.push(`hook: ${hook}`);
+    if (cta) bodyLines.push(`cta: ${cta}`);
+    if (title) bodyLines.push(`judul: ${title}`);
+    if (desc) bodyLines.push(`desc: ${desc}`);
+    if (badge) bodyLines.push(`badge: ${badge}`);
+    if (hasCustomMode && options.mode) bodyLines.push(`gaya: ${options.mode}`);
+
+    const header = cleanRef ? `___sh ${cleanRef}` : '___sh';
+    return `${header}\n${bodyLines.join('\n')}\n___`;
+  }
+
+  const parts: string[] = [];
+  const cleanId = (options.id || '').replace(/[^a-zA-Z0-9_-]/g, '').trim();
+  if (cleanId) parts.push(`id="${cleanId}"`);
+  if (options.mode && options.mode !== 'auto') {
+    parts.push(`mode="${options.mode}"`);
+  }
+  const hook = escapeShopeeAttrValue(options.hook || '').slice(0, 260);
+  if (hook) parts.push(`hook="${hook}"`);
+  const title = escapeShopeeAttrValue(options.title || '').slice(0, 140);
+  if (title) parts.push(`title="${title}"`);
+  const desc = escapeShopeeAttrValue(options.desc || '').slice(0, 400);
+  if (desc) parts.push(`desc="${desc}"`);
+  const cta = escapeShopeeAttrValue(options.cta || '').slice(0, 80);
+  if (cta) parts.push(`cta="${cta}"`);
+  const badge = escapeShopeeAttrValue(options.badge || '').slice(0, 32);
+  if (badge) parts.push(`badge="${badge}"`);
+
+  const attrPart = parts.length > 0 ? `{${parts.join(' ')}}` : '';
+  return `:::sh${attrPart}:::`;
+}
+
+export interface MarkdownInsertionTarget {
+  key: string;
+  position: 'after-section' | 'before';
+  headingText: string;
+  headingLevel: number;
+  lineNumber: number;
+  offset: number;
+  label: string;
+}
+
+/**
+ * Memindai heading Markdown publik (mengabaikan code fence, blok locked/widget, dan blok sh)
+ * untuk menghasilkan daftar titik sisip berbasis dropdown (Setelah bagian X / Sebelum X).
+ */
+export function extractMarkdownInsertionTargets(
+  contentMd: string,
+  en = false
+): MarkdownInsertionTarget[] {
+  const source = String(contentMd || '');
+  if (!source.trim()) return [];
+
+  const lines = source.split('\n');
+  const lineOffsets: number[] = [];
+  let running = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    lineOffsets.push(running);
+    running += lines[i].length + 1;
+  }
+
+  let activeFenceChar: '`' | '~' | null = null;
+  let activeFenceLen = 0;
+  let activeBlockType: 'locked' | 'widget' | 'shopee' | null = null;
+  let activeUnderscore = false;
+
+  const headings: Array<{ lineIdx: number; level: number; text: string }> = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (activeBlockType) {
+      const isClosing =
+        activeBlockType === 'shopee' && activeUnderscore
+          ? /^(?::::|___+)\s*$/.test(trimmed)
+          : /^:::\s*$/.test(trimmed);
+      if (isClosing) {
+        activeBlockType = null;
+        activeUnderscore = false;
+      }
+      continue;
+    }
+
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const fChar = marker[0] as '`' | '~';
+      if (!activeFenceChar) {
+        activeFenceChar = fChar;
+        activeFenceLen = marker.length;
+      } else if (activeFenceChar === fChar && marker.length >= activeFenceLen && trimmed === marker) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+    if (activeFenceChar) continue;
+
+    const opener = trimmed.match(/^:::(locked|widget|sh|shopee)(?:\{([^}]*)\})?(\s*:::)?\s*$/i);
+    if (opener && !opener[3]) {
+      const kind = opener[1].toLowerCase();
+      activeBlockType = kind === 'sh' || kind === 'shopee' ? 'shopee' : (kind as 'locked' | 'widget');
+      activeUnderscore = false;
+      continue;
+    }
+    if (/^_{3,}[ \t]*(?:sh|shopee)(?=$|[\s:|{\uFF5C\uFF1A])/i.test(trimmed)) {
+      if (!/_{3,}[ \t]*$/.test(trimmed)) {
+        activeBlockType = 'shopee';
+        activeUnderscore = true;
+      }
+      continue;
+    }
+
+    const hMatch = line.match(/^[ \t]{0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?\s*$/);
+    if (hMatch) {
+      const cleanHeading = hMatch[2]
+        .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/<[^>]+>/g, '')
+        .replace(/[`*_~]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleanHeading) {
+        headings.push({
+          lineIdx: i,
+          level: hMatch[1].length,
+          text: cleanHeading.length > 56 ? `${cleanHeading.slice(0, 55).trimEnd()}…` : cleanHeading,
+        });
+      }
+    }
+  }
+
+  const targets: MarkdownInsertionTarget[] = [];
+  for (let hIdx = 0; hIdx < headings.length; hIdx += 1) {
+    const h = headings[hIdx];
+
+    // 1. Titik sisip tepat SEBELUM heading ini
+    const beforeOffset = lineOffsets[h.lineIdx] ?? 0;
+    targets.push({
+      key: `before-${h.lineIdx}`,
+      position: 'before',
+      headingText: h.text,
+      headingLevel: h.level,
+      lineNumber: h.lineIdx + 1,
+      offset: beforeOffset,
+      label: en ? `Before: "${h.text}"` : `Sebelum: "${h.text}"`,
+    });
+
+    // 2. Titik sisip di AKHIR bagian heading ini (tepat sebelum heading berikutnya dengan level <= h.level)
+    let endScanLine = lines.length - 1;
+    for (let nextH = hIdx + 1; nextH < headings.length; nextH += 1) {
+      if (headings[nextH].level <= h.level) {
+        endScanLine = headings[nextH].lineIdx - 1;
+        break;
+      }
+    }
+    let lastNonEmpty = endScanLine;
+    while (lastNonEmpty > h.lineIdx && !lines[lastNonEmpty].trim()) {
+      lastNonEmpty -= 1;
+    }
+    const endOffset = (lineOffsets[lastNonEmpty] ?? 0) + (lines[lastNonEmpty]?.length ?? 0);
+    targets.push({
+      key: `after-${h.lineIdx}`,
+      position: 'after-section',
+      headingText: h.text,
+      headingLevel: h.level,
+      lineNumber: lastNonEmpty + 1,
+      offset: endOffset,
+      label: en ? `After section: "${h.text}"` : `Setelah bagian: "${h.text}"`,
+    });
+  }
+
+  return targets;
 }
 
 export function buildLockedBlockMarkup(
@@ -590,29 +1142,48 @@ export function splitHtmlForMidArticleAd(
 
 export interface MidArticleChunk {
   html: string;
-  insertAfter?: 'related' | 'midAd';
+  insertAfter?: 'related' | 'midAd' | 'midShopee';
 }
 
 /**
- * Membagi HTML artikel menjadi beberapa potongan untuk menyisipkan box "Baca Juga :"
- * dan/atau slot iklan Mid-Article secara terpisah di tengah perjalanan baca tanpa memutus heading.
+ * Membagi HTML artikel menjadi beberapa potongan untuk menyisipkan box "Baca Juga :",
+ * slot iklan Mid-Article, dan/atau slot afiliasi Shopee tengah artikel tanpa memutus heading.
  */
 export function splitHtmlForMidArticleInsertions(
   safeHtml: string,
-  options: { wantInlineRelated: boolean; wantMidAd: boolean }
+  options: { wantInlineRelated: boolean; wantMidAd: boolean; wantMidShopee?: boolean }
 ): MidArticleChunk[] | null {
   const { wantInlineRelated, wantMidAd } = options;
-  if ((!wantInlineRelated && !wantMidAd) || !safeHtml || typeof DOMParser === 'undefined') {
+  const wantMidShopee = Boolean(options.wantMidShopee);
+  if (
+    (!wantInlineRelated && !wantMidAd && !wantMidShopee) ||
+    !safeHtml ||
+    typeof DOMParser === 'undefined'
+  ) {
     return null;
   }
 
   const doc = new DOMParser().parseFromString(safeHtml, 'text/html');
   const blocks = Array.from(doc.body.children);
   const total = blocks.length;
-  if (total < 3) return null;
-
   const isHeading = (el: Element | undefined) =>
     Boolean(el && /^H[1-6]$/.test(el.tagName));
+
+  const sliceHtml = (start: number, end: number) =>
+    blocks
+      .slice(start, end)
+      .map((el) => el.outerHTML)
+      .join('\n');
+
+  if (total === 2 && wantMidShopee && !wantInlineRelated && !wantMidAd && !isHeading(blocks[0])) {
+    const p1 = sliceHtml(0, 1);
+    const p2 = sliceHtml(1, 2);
+    if (p1 && p2) {
+      return [{ html: p1, insertAfter: 'midShopee' }, { html: p2 }];
+    }
+  }
+
+  if (total < 3) return null;
 
   const isSafeSplit = (idx: number, minAfter = 1): boolean => {
     if (idx < 2 || idx > total - minAfter) return false;
@@ -640,42 +1211,79 @@ export function splitHtmlForMidArticleInsertions(
     return best;
   };
 
-  const sliceHtml = (start: number, end: number) =>
-    blocks
-      .slice(start, end)
-      .map((el) => el.outerHTML)
-      .join('\n');
-
-  if (wantInlineRelated && wantMidAd && total >= 5) {
-    const firstIdx = findNearestSafeSplit(Math.round(total * 0.36), 2, total - 3, 2);
+  // Kasus 3 sisipan terpisah jika artikel cukup panjang (>= 7 blok)
+  if (wantInlineRelated && wantMidAd && wantMidShopee && total >= 7) {
+    const firstIdx = findNearestSafeSplit(Math.round(total * 0.28), 2, total - 5, 5);
     const secondIdx =
       firstIdx !== null
-        ? findNearestSafeSplit(Math.round(total * 0.68), firstIdx + 2, total - 1, 1)
+        ? findNearestSafeSplit(Math.round(total * 0.54), firstIdx + 2, total - 3, 3)
+        : null;
+    const thirdIdx =
+      secondIdx !== null
+        ? findNearestSafeSplit(Math.round(total * 0.78), secondIdx + 2, total - 1, 1)
         : null;
 
-    if (firstIdx !== null && secondIdx !== null) {
+    if (firstIdx !== null && secondIdx !== null && thirdIdx !== null) {
       const p1 = sliceHtml(0, firstIdx);
       const p2 = sliceHtml(firstIdx, secondIdx);
-      const p3 = sliceHtml(secondIdx, total);
-      if (p1 && p2 && p3) {
+      const p3 = sliceHtml(secondIdx, thirdIdx);
+      const p4 = sliceHtml(thirdIdx, total);
+      if (p1 && p2 && p3 && p4) {
         return [
           { html: p1, insertAfter: 'related' },
           { html: p2, insertAfter: 'midAd' },
-          { html: p3 },
+          { html: p3, insertAfter: 'midShopee' },
+          { html: p4 },
         ];
       }
     }
   }
 
-  // Kasus 1 sisipan utama (atau artikel 4 blok yang memakai 1 titik tengah)
+  // Kasus 2 sisipan terpisah jika artikel >= 5 blok
+  if (total >= 5) {
+    const pairTypes: Array<'related' | 'midAd' | 'midShopee'> | null =
+      wantInlineRelated && wantMidAd
+        ? ['related', 'midAd']
+        : wantInlineRelated && wantMidShopee
+        ? ['related', 'midShopee']
+        : wantMidAd && wantMidShopee
+        ? ['midAd', 'midShopee']
+        : null;
+
+    if (pairTypes) {
+      const firstIdx = findNearestSafeSplit(Math.round(total * 0.36), 2, total - 3, 2);
+      const secondIdx =
+        firstIdx !== null
+          ? findNearestSafeSplit(Math.round(total * 0.68), firstIdx + 2, total - 1, 1)
+          : null;
+
+      if (firstIdx !== null && secondIdx !== null) {
+        const p1 = sliceHtml(0, firstIdx);
+        const p2 = sliceHtml(firstIdx, secondIdx);
+        const p3 = sliceHtml(secondIdx, total);
+        if (p1 && p2 && p3) {
+          return [
+            { html: p1, insertAfter: pairTypes[0] },
+            { html: p2, insertAfter: pairTypes[1] },
+            { html: p3 },
+          ];
+        }
+      }
+    }
+  }
+
+  // Kasus 1 sisipan utama (atau artikel 3-4 blok yang memakai 1 titik tengah)
   if (wantMidAd && !wantInlineRelated) {
-    if (total < 4) return null;
-    const midIdx = findNearestSafeSplit(Math.floor(total / 2), 2, total - 1, 1);
-    if (midIdx === null) return null;
-    const p1 = sliceHtml(0, midIdx);
-    const p2 = sliceHtml(midIdx, total);
-    if (!p1 || !p2) return null;
-    return [{ html: p1, insertAfter: 'midAd' }, { html: p2 }];
+    if (total >= 4) {
+      const midIdx = findNearestSafeSplit(Math.floor(total / 2), 2, total - 1, 1);
+      if (midIdx !== null) {
+        const p1 = sliceHtml(0, midIdx);
+        const p2 = sliceHtml(midIdx, total);
+        if (p1 && p2) {
+          return [{ html: p1, insertAfter: 'midAd' }, { html: p2 }];
+        }
+      }
+    }
   }
 
   if (wantInlineRelated) {
@@ -684,11 +1292,24 @@ export function splitHtmlForMidArticleInsertions(
     if (relIdx === null && total >= 4) {
       relIdx = findNearestSafeSplit(Math.round(total * 0.48), 2, total - 1, 1);
     }
-    if (relIdx === null) return null;
-    const p1 = sliceHtml(0, relIdx);
-    const p2 = sliceHtml(relIdx, total);
-    if (!p1 || !p2) return null;
-    return [{ html: p1, insertAfter: 'related' }, { html: p2 }];
+    if (relIdx !== null) {
+      const p1 = sliceHtml(0, relIdx);
+      const p2 = sliceHtml(relIdx, total);
+      if (p1 && p2) {
+        return [{ html: p1, insertAfter: 'related' }, { html: p2 }];
+      }
+    }
+  }
+
+  if (wantMidShopee) {
+    const midIdx = findNearestSafeSplit(Math.floor(total / 2), 2, total - 1, 1);
+    if (midIdx !== null) {
+      const p1 = sliceHtml(0, midIdx);
+      const p2 = sliceHtml(midIdx, total);
+      if (p1 && p2) {
+        return [{ html: p1, insertAfter: 'midShopee' }, { html: p2 }];
+      }
+    }
   }
 
   return null;

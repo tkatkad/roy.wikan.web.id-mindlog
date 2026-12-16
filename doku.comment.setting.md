@@ -31,7 +31,7 @@ Ikuti urutan langkah berikut agar sistem komentar dan verifikasi anti-bot aktif 
 ### 1. Deploy Ulang Worker (`worker.js`)
 1. Buka **Cloudflare Dashboard → Workers & Pages**, lalu pilih Worker API Anda.
 2. Pilih **Edit Code** (atau deploy via CLI `wrangler deploy`), salin seluruh isi file `worker.js` terbaru, lalu klik **Deploy**.
-3. Tabel `comments` beserta indeksnya di Cloudflare D1 akan dibuat otomatis (`ensureCommentsTable`) saat endpoint komentar pertama kali dipanggil. Jika ingin melakukan migrasi seluruh 7 tabel secara manual melalui CLI, jalankan perintah berikut:
+3. Tabel `comments` beserta indeksnya di Cloudflare D1 akan dibuat otomatis (`ensureCommentsTable`) saat endpoint komentar pertama kali dipanggil. Jika ingin melakukan migrasi seluruh 8 tabel secara manual melalui CLI, jalankan perintah berikut:
 
 ```bash
 npx wrangler d1 execute <nama-database-d1> --remote --file=./schema.sql

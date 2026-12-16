@@ -16,6 +16,8 @@ export const SHOPEE_MIN_WORDS_LIMIT = 1;
 export const SHOPEE_MAX_WORDS_LIMIT = 5000;
 export const SHOPEE_MATCH_THRESHOLD = 65;
 export const MAX_SHOPEE_ITEMS = 300;
+export const MAX_D1_SHOPEE_ITEMS = 2000;
+export const SHOPEE_HOT_POOL_LIMIT = 70;
 export const MAX_SHOPEE_EXCLUDED_SLUGS = 300;
 export const MAX_SHOPEE_EXCLUDED_TAGS = 150;
 
@@ -718,10 +720,10 @@ export function normalizeShopeeProductItem(
   const title = rawTitle || inferShopeeProductTitleFromUrl(storedUrl);
   if (!title) return null;
 
-  const description = String(src.description ?? '').trim().slice(0, 280);
+  const description = String(src.description ?? '').trim().slice(0, 400);
   const imageUrl = normalizeSafeImageUrl(src.imageUrl);
   const targetTags = normalizeTagList(src.targetTags);
-  const ctaLabel = String(src.ctaLabel ?? '').trim().slice(0, 40) || DEFAULT_SHOPEE_CTA_ID;
+  const ctaLabel = String(src.ctaLabel ?? '').trim().slice(0, 80) || DEFAULT_SHOPEE_CTA_ID;
   const badge = String(src.badge ?? '').trim().slice(0, 32);
   const id =
     String(src.id ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || makeItemId(idx);
@@ -731,8 +733,15 @@ export function normalizeShopeeProductItem(
       ? src.isFallbackGlobal
       : autoMarkEmptyTagAsFallback && targetTags.length === 0;
 
+  const rawCatalogIndex = Number(src.catalogIndex);
+  const catalogIndex =
+    Number.isFinite(rawCatalogIndex) && rawCatalogIndex >= 1
+      ? Math.round(rawCatalogIndex)
+      : undefined;
+
   return {
     id,
+    ...(catalogIndex ? { catalogIndex } : {}),
     enabled: src.enabled !== false,
     productUrl: storedUrl,
     title,
@@ -773,6 +782,31 @@ export function normalizeShopeeRotatorConfig(
     if (normalized) items.push(normalized);
   }
 
+  const rawCatalogTotal = Number(raw.catalogTotal);
+  const catalogTotal =
+    Number.isFinite(rawCatalogTotal) && rawCatalogTotal >= 0
+      ? Math.round(rawCatalogTotal)
+      : undefined;
+  const rawHotPoolLimit = Number(raw.hotPoolLimit);
+  const hotPoolLimit =
+    Number.isFinite(rawHotPoolLimit) && rawHotPoolLimit > 0
+      ? Math.round(rawHotPoolLimit)
+      : undefined;
+  const hotPoolUpdatedAt =
+    typeof raw.hotPoolUpdatedAt === 'string' && raw.hotPoolUpdatedAt.trim()
+      ? raw.hotPoolUpdatedAt.trim().slice(0, 64)
+      : undefined;
+  const rawPopularCount = Number(raw.hotPoolPopularCount);
+  const hotPoolPopularCount =
+    Number.isFinite(rawPopularCount) && rawPopularCount >= 0
+      ? Math.round(rawPopularCount)
+      : undefined;
+  const rawRecentCount = Number(raw.hotPoolRecentCount);
+  const hotPoolRecentCount =
+    Number.isFinite(rawRecentCount) && rawRecentCount >= 0
+      ? Math.round(rawRecentCount)
+      : undefined;
+
   return {
     enabled: Boolean(raw.enabled),
     affiliateId: sanitizeShopeeAffiliateId(raw.affiliateId),
@@ -795,6 +829,11 @@ export function normalizeShopeeRotatorConfig(
         ? normalizeTagList(raw.excludedTags).slice(0, MAX_SHOPEE_EXCLUDED_TAGS)
         : defaults.excludedTags,
     items,
+    ...(catalogTotal !== undefined ? { catalogTotal } : {}),
+    ...(hotPoolLimit !== undefined ? { hotPoolLimit } : {}),
+    ...(hotPoolUpdatedAt ? { hotPoolUpdatedAt } : {}),
+    ...(hotPoolPopularCount !== undefined ? { hotPoolPopularCount } : {}),
+    ...(hotPoolRecentCount !== undefined ? { hotPoolRecentCount } : {}),
   };
 }
 
@@ -933,7 +972,7 @@ export function parseShopeeBulkInput(
     }
 
     const storedUrl = analyzed.originUrl || analyzed.cleanUrl;
-    const description = (cols[2] || '').trim().slice(0, 280);
+    const description = (cols[2] || '').trim().slice(0, 400);
     const rawImage = (cols[3] || '').trim();
     const imageUrl = normalizeSafeImageUrl(rawImage);
     if (rawImage && !imageUrl) {
@@ -946,7 +985,7 @@ export function parseShopeeBulkInput(
       });
     }
     const targetTags = normalizeTagList(cols[4] || '');
-    const ctaLabel = (cols[5] || '').trim().slice(0, 40) || defaultCta;
+    const ctaLabel = (cols[5] || '').trim().slice(0, 80) || defaultCta;
     const badge = (cols[6] || '').trim().slice(0, 32);
     const explicitFallback = parseOptionalFallbackFlag(cols[7] || '');
     const isFallbackGlobal =
@@ -1119,7 +1158,10 @@ export function isArticleEligibleForShopeeRotator(
       publicWordCount: wordCount,
     };
   }
-  if (!vis.affiliate) {
+  if (
+    !vis.affiliate &&
+    (!options?.ignoreGlobalSwitches || vis.details.affiliate.source !== 'global')
+  ) {
     return {
       eligible: false,
       reason: 'excluded-tag',
@@ -1714,4 +1756,76 @@ export function selectShopeeProductForPlacement(
   }
 ): ShopeeProductItem | null {
   return selectShopeeProductWithDiagnostics(rotator, note, options).selected;
+}
+
+/**
+ * Mencari item produk aktif untuk blok manual (baik sintaks ringkas `___sh #1___`
+ * maupun `:::sh{id="..."}:::`).
+ * Mendukung:
+ * - Nomor urut berbasis 1 di daftar Menu 9 (`#1`, `1`, `#2`, dst.)
+ * - ID produk persis (`shp-...` atau `#shp-...`)
+ * - Kata kunci sebagian dari judul atau tag target produk (`#claude`, `#mouse`, dst.)
+ */
+export function resolveShopeeManualBlockItem(
+  rotator: ShopeeRotatorConfig,
+  blockId?: string
+): ShopeeProductItem | null {
+  const raw = String(blockId || '').trim();
+  if (!raw || raw.toLowerCase() === 'auto') return null;
+
+  const cleaned = raw.replace(/^#+/, '').trim();
+  if (!cleaned || cleaned.toLowerCase() === 'auto') return null;
+
+  const isUsable = (item: ShopeeProductItem | undefined): item is ShopeeProductItem =>
+    Boolean(item && item.enabled && item.productUrl);
+
+  // 1. Cek nomor urut berbasis 1 (#1, 1, #2, #150, ...): utamakan catalogIndex D1 bila tersedia
+  if (/^\d+$/.test(cleaned)) {
+    const targetNum = Number.parseInt(cleaned, 10);
+    const byCatalogIndex = rotator.items.find(
+      (it) => it.catalogIndex === targetNum && isUsable(it)
+    );
+    if (byCatalogIndex) return byCatalogIndex;
+
+    const idx = targetNum - 1;
+    if (idx >= 0 && idx < rotator.items.length) {
+      const candidate = rotator.items[idx];
+      if (isUsable(candidate) && (!candidate.catalogIndex || candidate.catalogIndex === targetNum)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  // 2. Cek kecocokan ID persis
+  const exact = rotator.items.find((it) => it.id === cleaned && isUsable(it));
+  if (exact) return exact;
+
+  // 3. Fallback ramah manusia: cocokkan kata kunci ke judul atau tag target (#claude, #laptop, dst.)
+  const needle = cleaned.toLowerCase();
+  if (needle.length >= 2) {
+    const byKeyword = rotator.items.find(
+      (it) =>
+        isUsable(it) &&
+        (it.title.toLowerCase().includes(needle) ||
+          it.targetTags.some((tag) => tag.toLowerCase().includes(needle)))
+    );
+    if (byKeyword) return byKeyword;
+  }
+
+  return null;
+}
+
+export function collectManualShopeeBlockRefs(contentMd: string): string[] {
+  const refs: string[] = [];
+  const seen = new Set<string>();
+  const segments = splitContentSegments(contentMd || '');
+  for (const seg of segments) {
+    if (seg.type !== 'shopee' || !seg.shopeeBlock?.id) continue;
+    const ref = String(seg.shopeeBlock.id).trim();
+    if (!ref || ref.toLowerCase() === 'auto' || seen.has(ref)) continue;
+    seen.add(ref);
+    refs.push(ref);
+  }
+  return refs;
 }

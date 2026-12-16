@@ -101,6 +101,7 @@ export type ShopeeRotatorDisplayMode = 'auto' | 'card' | 'link';
 
 export interface ShopeeProductItem {
   id: string;
+  catalogIndex?: number;
   enabled: boolean;
   productUrl: string;
   title: string;
@@ -129,6 +130,11 @@ export interface ShopeeRotatorConfig {
   excludedSlugs: string[];
   excludedTags: string[];
   items: ShopeeProductItem[];
+  catalogTotal?: number;
+  hotPoolLimit?: number;
+  hotPoolUpdatedAt?: string;
+  hotPoolPopularCount?: number;
+  hotPoolRecentCount?: number;
 }
 
 export type HeroStyleId =
@@ -471,11 +477,23 @@ export interface WidgetBlock {
   rawBlock: string;
 }
 
+export interface ShopeeBlock {
+  id?: string;
+  hook?: string;
+  title?: string;
+  desc?: string;
+  cta?: string;
+  badge?: string;
+  mode?: ShopeeRotatorDisplayMode;
+  rawBlock: string;
+}
+
 export interface ContentSegment {
-  type: 'markdown' | 'locked' | 'widget';
+  type: 'markdown' | 'locked' | 'widget' | 'shopee';
   content: string;
   lockedBlock?: LockedBlock;
   widgetBlock?: WidgetBlock;
+  shopeeBlock?: ShopeeBlock;
 }
 
 export interface CrawlerBreakdown {

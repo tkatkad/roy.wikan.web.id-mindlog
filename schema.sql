@@ -104,4 +104,25 @@ CREATE INDEX IF NOT EXISTS idx_comments_status_time
 CREATE INDEX IF NOT EXISTS idx_comments_ip_time
   ON comments(ip_hash, created_at DESC);
 
+-- Katalog produk Shopee Affiliate berskala besar (terpisah dari site_config 256 KB;
+-- Hot Pool 70 item paling relevan dengan 50 artikel terpopuler + 20 artikel terbaru di-cache ke site_config)
+CREATE TABLE IF NOT EXISTS shopee_products (
+  id TEXT PRIMARY KEY,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  product_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  image_url TEXT NOT NULL DEFAULT '',
+  target_tags_json TEXT NOT NULL DEFAULT '[]',
+  cta_label TEXT NOT NULL DEFAULT 'Cek Harga di Shopee',
+  badge TEXT NOT NULL DEFAULT '',
+  is_fallback_global INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 
+CREATE INDEX IF NOT EXISTS idx_shopee_enabled_order
+  ON shopee_products(enabled, sort_order ASC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shopee_sort_order
+  ON shopee_products(sort_order ASC, created_at ASC);
