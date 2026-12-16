@@ -86,6 +86,7 @@ export function NoteListView({
     enabled: config.site.heroTitleMode === 'auto-article-quote',
     interval: config.site.heroTitleRotationInterval || '1h',
     notes,
+    en,
   });
   const pageSize = Math.max(2, config.site.notesPerPage || 5);
 

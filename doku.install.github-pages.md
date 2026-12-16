@@ -61,9 +61,9 @@ window.DEVLOG_CONFIG = {
     author: "Nama Anda",
     baseUrl: "", // Biarkan "" agar otomatis mendeteksi URL GitHub Pages Anda
     language: "id-ID", // "id-ID" (Indonesia) atau "en-US" (English)
-    palette: "professional", // professional, geeky, macho, feminist, modern, youthful, atau edisi Iron Maiden
+    palette: "professional", // 20 pilihan palet (Standar, Iron Maiden, Guns N' Roses, WordPress, Superman)
     paletteMode: "light", // "light" = latar putih, "dark" = latar gelap
-    logoStyle: "auto", // "auto" | "modern-tech" | "terminal-badge" | "saas-gradient" | "editorial-minimalist"
+    logoStyle: "auto", // 9 pilihan gaya logo ("auto", "modern-tech", "monogram-emblem", "editorial-split-rule", "boxed-stamp", "pill-soft-emblem", "terminal-badge", "saas-gradient", "editorial-minimalist")
     logoSlogan: "",
     showHeroKicker: true,
     heroKicker: "",
@@ -123,11 +123,11 @@ Repositori sudah dilengkapi file workflow otomatis di `.github/workflows/deploy.
 ## Langkah 5: Login ke Editor Room & Menulis Catatan Pertama
 
 1. Buka alamat website GitHub Pages Anda.
-2. Klik tombol **Editor Room** di pojok kanan atas navbar (atau buka `?admin=1`).
+2. Klik tombol **Editor Room** di pojok kanan atas navbar (atau buka `/admin` / `?admin=1`).
 3. Pada dialog login, pilih tab **GitHub PAT** → tempelkan token `github_pat_...` dari Langkah 2 → klik **Masuk Editor Room**.
-4. Coba buat catatan baru di tab **Buat / Edit Catatan** dan klik **Terbitkan**.
+4. Coba buat catatan baru di menu induk **Tulis Baru** dan klik **Terbitkan**.
 5. Dalam hitungan detik, file Markdown baru akan otomatis tersimpan di folder `content/notes/slug-anda.md` pada repositori GitHub Anda!
-6. Jangan lupa klik tombol **Sinkronkan `sitemap.xml` & `robots.txt` ke GitHub** di tab **Catatan & Aksi** atau saat menerbitkan agar mesin pencari selalu mendapat peta situs terbaru.
+6. Jangan lupa klik tombol **Sinkronkan `sitemap.xml` & `robots.txt` ke GitHub** di menu **Daftar Catatan** atau saat menerbitkan agar mesin pencari selalu mendapat peta situs terbaru.
 
 ---
 
@@ -147,10 +147,10 @@ Jika Anda memiliki domain sendiri dan ingin memasangnya langsung di **GitHub Pag
 
 ### 1. Saat Config Diubah
 - **Jika diubah lewat Editor Room (`Tampilan & Config` / `AdSense & Legal`) tanpa commit GitHub:**
-  - Perubahan langsung ditulis ke `localStorage` browser Anda (`devlog_runtime_config_override`) sehingga langsung terlihat *live* di perangkat Anda saja. Pada mode pengembangan lokal (`npm run dev`), isi kotak **7. Salin ke `public/config.js`** juga otomatis ditulis ke disk server dev *(catatan: panel `<> Code` di IDE cloud bisa tetap menampilkan snapshot lama sampai disinkronkan oleh IDE/agen)*.
+  - Perubahan langsung ditulis ke `localStorage` browser Anda (`devlog_runtime_config_override`) sehingga langsung terlihat *live* di perangkat Anda saja. Pada mode pengembangan lokal (`npm run dev`), isi menu **11. Sync D1 & Bootstrap `config.js`** juga otomatis ditulis ke disk server dev *(catatan: panel `<> Code` di IDE cloud bisa tetap menampilkan snapshot lama sampai disinkronkan oleh IDE/agen)*.
 - **Jika klik `Save Config` saat login dengan GitHub PAT, atau commit `public/config.js` ke branch `main`:**
   - Aplikasi otomatis meng-*commit* file `public/config.js` terbaru ke repositori GitHub Anda, yang kemudian memicu workflow **GitHub Actions** (`.github/workflows/deploy.yml`) untuk menjalankan `npm ci` → `node scripts/generate-seo.mjs` → `npm run build` → deploy ulang `dist/` ke GitHub Pages (±1–2 menit).
-  - Setelah workflow selesai, seluruh pengunjung langsung menerima konfigurasi baru (tema palet, bahasa, logo, paginasi, halaman legal). *(Anda juga bisa memakai tombol **Unduh `config.js`** atau **Salin `config.js`** di kotak 7 untuk commit manual).*
+  - Setelah workflow selesai, seluruh pengunjung langsung menerima konfigurasi baru (tema palet, bahasa, logo, paginasi, halaman legal). *(Anda juga bisa memakai tombol **Unduh `config.js`** atau **Salin `config.js`** di Bagian 11 untuk commit manual).*
 
 ### 2. Saat Sebuah Artikel Diterbitkan (`Simpan & Terbitkan`)
 - **Proses di browser:** Membuat slug (jika kosong), mengambil ringkasan publik di luar blok `:::locked:::` (jika kosong), menghitung estimasi waktu baca, dan menjaga blok gembok tetap dalam bentuk ciphertext `ENC_V1:...`.
@@ -175,4 +175,4 @@ Jika Anda memiliki domain sendiri dan ingin memasangnya langsung di **GitHub Pag
 | **Halaman `404` saat refresh URL catatan** | GitHub Pages hanya melayani berkas statis secara bawaan. | Pastikan file `public/404.html` ada dan ikut ter-build ke `dist/404.html` oleh `.github/workflows/deploy.yml`, serta jangan hapus skrip redirect `?p=` di `index.html`. |
 | **"GitHub Personal Access Token tidak valid"** | Token salah ketik, kedaluwarsa, atau izin `Contents: Read and write` belum aktif. | Buat ulang Fine-Grained PAT di Developer Settings, pilih repo yang benar, dan pastikan **Repository permissions → Contents = Read and write**. |
 | **Website tampil kosong / aset gagal dimuat di `username.github.io/nama-repo/`** | `base` di `vite.config.ts` berubah dari `'./'`. | Pastikan `vite.config.ts` tetap memakai `base: './'`. |
-| **Perubahan config di Editor Room hilang saat dibuka di perangkat lain** | Login belum memakai GitHub PAT atau `public/config.js` di repositori belum di-commit. | Login dengan GitHub PAT lalu klik **Save Config**, atau gunakan tombol **Unduh `config.js`** / **Salin `config.js`** dari bagian **7. Salin ke `public/config.js`** lalu *commit* ke repositori GitHub Anda. |
+| **Perubahan config di Editor Room hilang saat dibuka di perangkat lain** | Login belum memakai GitHub PAT atau `public/config.js` di repositori belum di-commit. | Login dengan GitHub PAT lalu klik **Save Config**, atau gunakan tombol **Unduh `config.js`** / **Salin `config.js`** dari bagian **11. Sync D1 & Bootstrap `config.js`** lalu *commit* ke repositori GitHub Anda. |

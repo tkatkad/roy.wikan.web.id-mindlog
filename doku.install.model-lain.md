@@ -37,7 +37,7 @@ Pada model ini, kode dan artikel tetap berada di repositori GitHub (`storageMode
 6. **Login Editor Room:**
    - Buka website Anda → klik **Editor Room** → login menggunakan tab **GitHub PAT**.
 
-> **Catatan:** Pada model ini, statistik kunjungan memakai penyimpanan sesi lokal browser (tidak mencatat trafik crawler bot lintas pengunjung seperti halnya database D1).
+> **Catatan:** Pada Model A, statistik kunjungan memakai penyimpanan sesi lokal browser (tidak mencatat trafik crawler bot lintas pengunjung maupun menyediakan komentar pembaca & Edge SSR dinamis seperti halnya database D1).
 
 ---
 
@@ -49,11 +49,11 @@ Pada model ini, Anda tidak perlu membuat proyek Cloudflare Pages maupun membeli 
 1. **Siapkan Repo GitHub (Public):**
    - Fork repo Mind Log (pastikan berstatus **Public** agar GitHub Pages aktif).
 2. **Buat Database D1 & Deploy Worker:**
-   - Ikuti **Langkah 3 & Langkah 4** pada [`doku.install.cloudflare-d1.md`](./doku.install.cloudflare-d1.md) (buat `mindlog-db`, jalankan `schema.sql`, deploy `worker.js`, pasang binding `DB` dan Secret `ADMIN_SECRET`).
+   - Ikuti **Langkah 3 & Langkah 4** pada [`doku.install.cloudflare-d1.md`](./doku.install.cloudflare-d1.md) (buat `mindlog-db`, jalankan ke-7 tabel `schema.sql`, deploy `worker.js`, pasang binding `DB`, Secret `ADMIN_SECRET`, serta opsional `TURNSTILE_SECRET_KEY`).
    - **Bagian Paling Penting (`ALLOWED_ORIGIN`):** Isi variabel `ALLOWED_ORIGIN` pada Worker dengan alamat **origin GitHub Pages Anda** (hanya skema + domain, **tanpa** nama repo dan tanpa `/` di akhir), contoh:
      `https://USERNAME_ANDA.github.io`
 3. **Edit Bootstrap `public/config.js` di Repo GitHub (Cukup Sekali):**
-   - Cukup isi bootstrap minimal 6 baris (`storageMode: "d1"` dan `d1.workerUrl: "https://mindlog-api.NAMA_AKUN.workers.dev"`). Seluruh pengaturan tampilan, Hero, Logo, Banner Rotator & AdSense nantinya langsung tersimpan di tabel `site_config` D1 dari Editor Room tanpa perlu commit `public/config.js` lagi.
+   - Cukup isi bootstrap minimal (`storageMode: "d1"` dan `d1.workerUrl: "https://mindlog-api.NAMA_AKUN.workers.dev"`). Seluruh pengaturan tampilan, Hero, Logo, Banner/Shopee Rotator, Komentar, & AdSense nantinya langsung tersimpan di tabel `site_config` D1 dari Editor Room tanpa perlu commit `public/config.js` lagi. *(Catatan: GitHub Pages tetap menyajikan SPA murni tanpa Edge Function `functions/[[path]].js` Cloudflare Pages).*
 4. **Aktifkan GitHub Pages:**
    - Buka **Settings → Pages → Source: GitHub Actions** dan biarkan `.github/workflows/deploy.yml` membangun situs Anda.
 5. **Login Editor Room:**
@@ -92,7 +92,7 @@ Model ini cocok jika Anda tidak ingin menautkan akun GitHub ke Cloudflare Pages 
 
 ## Apa yang Terjadi & Terdampak pada Masing-Masing Model Alternatif?
 
-> **Catatan Umum Editor Room:** Pada Model B dan Model C (yang memakai **Cloudflare D1**), seluruh pengaturan tampilan, tema Hero, Logo, 10 slot Banner Rotator, dan AdSense otomatis tersimpan ke tabel `site_config` D1 begitu Anda login dengan `ADMIN_SECRET` — tanpa perlu meng-commit `public/config.js` ke GitHub atau mengunggah ulang `dist/`. Untuk Model A (GitHub Storage), gunakan **Save Config** saat login GitHub PAT untuk commit langsung atau tombol **Unduh `config.js`** / **Salin `config.js`** di Bagian 8.
+> **Catatan Umum Editor Room:** Pada Model B dan Model C (yang memakai **Cloudflare D1**), seluruh pengaturan tampilan, tema Hero, Logo, 10 slot Banner Rotator, Shopee Rotator, Custom Script, Komentar, dan AdSense otomatis tersimpan ke tabel `site_config` D1 begitu Anda login dengan `ADMIN_SECRET` — tanpa perlu meng-commit `public/config.js` ke GitHub atau mengunggah ulang `dist/`. Untuk Model A (GitHub Storage), gunakan **Save Config** saat login GitHub PAT untuk commit langsung atau tombol **Unduh `config.js`** / **Salin `config.js`** di **Bagian 11 (`11. Sync D1 & Bootstrap config.js`)**.
 
 | Aktivitas | Model A (CF Pages + GitHub Storage) | Model B (GitHub Pages + D1 & Worker) | Model C (Direct Upload + D1 & Worker) |
 | :--- | :--- | :--- | :--- |

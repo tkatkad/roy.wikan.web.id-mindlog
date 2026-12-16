@@ -354,7 +354,7 @@ function extractSubClausesFromLongSentence(
   return candidates;
 }
 
-function scoreCandidateSentence(text: string): { score: number; reasons: string[] } {
+function scoreCandidateSentence(text: string, en = false): { score: number; reasons: string[] } {
   let score = 0;
   const reasons: string[] = [];
 
@@ -368,30 +368,30 @@ function scoreCandidateSentence(text: string): { score: number; reasons: string[
 
   if (CONTRADICTION_REGEX.test(text)) {
     score += 32;
-    reasons.push('Kontradiksi');
+    reasons.push(en ? 'Contradiction' : 'Kontradiksi');
   }
 
   if (PROVOCATIVE_REGEX.test(text)) {
     score += 26;
-    reasons.push('Memantik');
+    reasons.push(en ? 'Thought-Provoking' : 'Memantik');
   }
 
   if (CONTRAST_PAIR_REGEX.test(text)) {
     score += 20;
-    reasons.push('Ide Tak Biasa');
+    reasons.push(en ? 'Counter-Intuitive' : 'Ide Tak Biasa');
   }
 
   if (text.endsWith('?')) {
     score += 20;
-    reasons.push('Pertanyaan Tajam');
+    reasons.push(en ? 'Sharp Question' : 'Pertanyaan Tajam');
   } else if (text.endsWith('!')) {
     score += 10;
-    reasons.push('Tegas');
+    reasons.push(en ? 'Bold Claim' : 'Tegas');
   }
 
   if (SURPRISING_NUMBER_REGEX.test(text)) {
     score += 14;
-    reasons.push('Angka Spesifik');
+    reasons.push(en ? 'Specific Numbers' : 'Angka Spesifik');
   }
 
   if (text.length >= 36 && text.length <= 84) {
@@ -414,11 +414,13 @@ export function extractHeroHeadlineCandidates(
     maxChars?: number;
     maxPerArticle?: number;
     maxTotal?: number;
+    en?: boolean;
   }
 ): HeroHeadlineCandidate[] {
   const maxChars = Math.min(HERO_HEADLINE_MAX_CHARS, options?.maxChars ?? HERO_HEADLINE_MAX_CHARS);
   const maxPerArticle = options?.maxPerArticle ?? 3;
   const maxTotal = options?.maxTotal ?? 40;
+  const en = Boolean(options?.en);
 
   const publishedNotes = (notes || []).filter(
     (n) => n.status === 'published' && typeof n.slug === 'string' && n.slug.trim().length > 0
@@ -447,7 +449,7 @@ export function extractHeroHeadlineCandidates(
           const normKey = variant.toLowerCase();
           if (seenInNote.has(normKey) || globalSeenTexts.has(normKey)) continue;
 
-          const { score, reasons } = scoreCandidateSentence(variant);
+          const { score, reasons } = scoreCandidateSentence(variant, en);
           if (score < 6) continue;
 
           seenInNote.add(normKey);
@@ -460,7 +462,7 @@ export function extractHeroHeadlineCandidates(
             noteSlug: note.slug,
             noteTitle: note.title || note.slug,
             score,
-            reasons: reasons.length > 0 ? reasons : ['Sorotan Artikel'],
+            reasons: reasons.length > 0 ? reasons : [en ? 'Article Highlight' : 'Sorotan Artikel'],
           });
         }
       }
@@ -525,19 +527,20 @@ export function useResolvedAutoHeroHeadline(params: {
   interval: HeroTitleRotationInterval;
   notes: Note[];
   manualOffset?: number;
+  en?: boolean;
 }): {
   activeHeadline: HeroHeadlineCandidate | null;
   candidates: HeroHeadlineCandidate[];
 } {
-  const { enabled, interval, notes, manualOffset = 0 } = params;
+  const { enabled, interval, notes, manualOffset = 0, en = false } = params;
   const [visitSeed] = useState(() =>
     typeof window !== 'undefined' ? Math.floor(Math.random() * 100_000) : 0
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const candidates = useMemo(
-    () => (enabled ? extractHeroHeadlineCandidates(notes) : []),
-    [enabled, notes]
+    () => (enabled ? extractHeroHeadlineCandidates(notes, { en }) : []),
+    [enabled, notes, en]
   );
 
   useEffect(() => {

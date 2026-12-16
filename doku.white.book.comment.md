@@ -1,4 +1,7 @@
- 
+> **Catatan Arsip Arsitektur:** Berkas ini merupakan catatan diskusi desain awal (*white book*) sistem komentar Mind Log bersama Gemini. Untuk panduan aktivasi dan pengaturan sistem komentar yang sudah terpasang di kode sumber saat ini (`ArticleCommentsSection.tsx`, `CommentsAdminTab.tsx`, `worker.js`, `functions/[[path]].js`, dan tabel `comments`), lihat **[`doku.comment.setting.md`](./doku.comment.setting.md)**.
+
+---
+
 Conversation with Gemini
 saya hanya mau bertanya tetapi tidak perlu kamu bikin kode. Apakah cloudflare punya cara termudah tercepat dan aman, untuk membuat fitur komentar pembaca di artikel di website ini? termudah: tinggal pasang, tercepat : tinggal pasang , aman : bisa mengetahui guest visitor itu real human dan tidak posting link dan spam
 

@@ -324,8 +324,9 @@
           <li><a href="#menu9-vs-menu10">Perbandingan Menu 7 vs Menu 8 (Hindari Pasang Kode Ganda)</a></li>
           <li><a href="#tahap-pasca-approve">Tahap 3: Setelah Disetujui — Cara Aktivasi Slot Iklan Manual</a></li>
           <li><a href="#strategi-slot">Tahap 4: Strategi Penempatan &amp; Format Ideal Per Slot Artikel</a></li>
+          <li><a href="#hero-promo-adbox">Fitur Tambahan: Hero Promo &amp; AdBox Artikel (10 Slot Rotasi / AdSense)</a></li>
           <li><a href="#smart-split-autofill">Cara Kerja Smart Split, Auto-Fill JS &amp; Smart Paste</a></li>
-          <li><a href="#pengaman-off">Sistem Pengaman Default OFF &amp; Anti-Pelanggaran</a></li>
+          <li><a href="#pengaman-off">Sistem Pengaman Default OFF, Widget &amp; Komentar Anti-Pelanggaran</a></li>
           <li><a href="#file-terkait">Struktur Konfigurasi &amp; Daftar File Terkait</a></li>
         </ol>
       </nav>
@@ -334,9 +335,9 @@
       <section id="mengenal-menu-9" class="card">
         <h2>1. Mengenal Panel <code>7. AdSense &amp; Legal</code> di Advanced Config</h2>
         <p>
-          Untuk membuka panel ini, masuk ke <strong>Editor Room</strong> → buka tab <strong>Tampilan &amp; Config</strong>
+          Untuk membuka panel ini, masuk ke <strong>Editor Room</strong> → buka menu induk <strong>Tampilan &amp; Config</strong>
           → aktifkan <strong>Mode Advanced</strong> → pilih menu <strong>7. AdSense &amp; Legal</strong>.
-          Di dalamnya terdapat <strong>3 blok utama</strong> yang bekerja berurutan:
+          Di dalamnya terdapat <strong>4 blok utama</strong> yang bekerja berurutan:
         </p>
         <table>
           <thead>
@@ -349,17 +350,22 @@
           <tbody>
             <tr>
               <td><strong>1. Audit Prasyarat Persetujuan Google AdSense</strong></td>
-              <td>Memeriksa otomatis 7 syarat penting review AdSense secara <em>real-time</em> (halaman wajib, email, jumlah &amp; panjang artikel, cookie banner, domain TLD, dan Publisher ID).</td>
+              <td>Memeriksa otomatis 7 syarat penting review AdSense secara <em>real-time</em> (5 halaman wajib, email &amp; kontak resmi, jumlah &amp; kedalaman artikel, cookie banner, domain TLD, dan Publisher ID / <code>ads.txt</code>).</td>
               <td>Dipakai <strong>sebelum</strong> mendaftar AdSense untuk memastikan seluruh indikator sudah hijau.</td>
             </tr>
             <tr>
               <td><strong>2. Data Pengajuan AdSense, Identitas Legal &amp; Slot Iklan Manual</strong></td>
-              <td>Mengisi Publisher ID, kontak resmi, profil halaman legal, skrip verifikasi/Auto Ads, banner cookie, serta 3 slot iklan manual artikel yang default-nya <strong>OFF</strong>.</td>
+              <td>Mengisi Publisher ID, kontak resmi, profil 5 halaman legal (<code>/about</code>, <code>/privacy</code>, <code>/terms</code>, <code>/disclaimer</code>, <code>/contact</code>), skrip verifikasi/Auto Ads, banner cookie, serta 3 slot iklan manual artikel yang default-nya <strong>OFF</strong>.</td>
               <td>Identitas diisi <strong>sebelum</strong> daftar; verifikasi dinyalakan <strong>saat</strong> review; slot manual dinyalakan <strong>setelah</strong> disetujui.</td>
             </tr>
             <tr>
-              <td><strong>3. Generator File <code>ads.txt</code></strong></td>
-              <td>Membuat baris deklarasi resmi <code>google.com, pub-..., DIRECT, f08c47fec0942fa0</code> beserta tombol Salin, Unduh, atau Commit langsung ke GitHub.</td>
+              <td><strong>3. Hero Promo &amp; AdBox (Area Header Artikel)</strong></td>
+              <td>Menampilkan kotak promo HTML custom (hingga <strong>10 slot</strong> rotasi berurutan/acak), unit AdSense khusus area hero artikel, atau rotasi bergantian keduanya—seluruhnya <strong>OFF</strong> secara bawaan.</td>
+              <td>Opsional <strong>setelah</strong> akun disetujui atau untuk menampilkan 10 promo internal ringan tanpa melanggar batas kepadatan iklan.</td>
+            </tr>
+            <tr>
+              <td><strong>4. Generator File <code>ads.txt</code></strong></td>
+              <td>Membuat baris deklarasi resmi <code>google.com, pub-..., DIRECT, f08c47fec0942fa0</code> beserta tombol Salin, Unduh, atau Commit langsung ke GitHub (serta penyajian otomatis <code>/ads.txt</code> di Mode D1).</td>
               <td>Dipasang <strong>segera setelah</strong> punya Publisher ID (baik saat pengajuan maupun setelah disetujui).</td>
             </tr>
           </tbody>
@@ -470,7 +476,7 @@
           </li>
           <li>
             <strong>Simpan &amp; Sinkronkan Deploy:</strong><br />
-            Klik <strong>Simpan Pengaturan AdSense</strong>. Pada Mode GitHub tanpa token PAT, buka <strong>Menu 11 (Sync D1 &amp; Bootstrap config.js)</strong> untuk menyalin
+            Klik <strong>Simpan Pengaturan AdSense</strong>. Pada Mode D1, seluruh data langsung masuk ke tabel <code>site_config</code> D1 (pastikan <code>worker.js</code> versi terbaru sudah di-deploy agar <code>heroArticleAd</code> &amp; slot iklan tersimpan utuh). Pada Mode GitHub tanpa token PAT, buka <strong>Menu 11 (Sync D1 &amp; Bootstrap config.js)</strong> untuk menyalin
             <code>public/config.js</code> ke repositori lalu deploy. Pastikan saat membuka URL publik lalu <em>View Page Source / Inspect Elements</em>,
             meta <code>google-adsense-account</code> dan skrip <code>adsbygoogle.js</code> sudah muncul.
           </li>
@@ -661,6 +667,26 @@
         </div>
       </section>
 
+      <!-- BAGIAN 6B -->
+      <section id="hero-promo-adbox" class="card">
+        <h2>6B. Fitur Tambahan: Hero Promo &amp; AdBox Artikel (<code>heroArticleAd</code>)</h2>
+        <p>
+          Selain 3 slot di dalam badan artikel, Menu <strong>7. AdSense &amp; Legal</strong> menyediakan panel
+          <strong>Hero Promo &amp; AdBox</strong> yang tampil rapi di area tajuk halaman baca artikel (<code>HeroArticleAdBox.tsx</code>).
+          Panel ini menyediakan 4 mode:
+        </p>
+        <ul>
+          <li><strong><code>off</code> (Default):</strong> Disembunyikan total saat belum dibutuhkan atau selama masa awal review.</li>
+          <li><strong><code>custom</code> (10 Slot HTML Promo):</strong> Mendukung hingga <strong>10 slot banner/kartu HTML</strong> dengan rotasi <code>sequential</code> maupun <code>random</code> (maks. 4.000 karakter per slot).</li>
+          <li><strong><code>adsense</code>:</strong> Menampilkan 1 unit AdSense khusus di posisi Hero Artikel (hanya aktif jika akun sudah disetujui).</li>
+          <li><strong><code>rotated-both</code>:</strong> Merotasikan 10 slot custom promo dan unit AdSense secara bergantian per pemuatan halaman.</li>
+        </ul>
+        <div class="callout warn">
+          <strong>Tips Kepatuhan Above-the-Fold:</strong> Hindari menyalakan <em>Hero AdBox (mode adsense)</em> bersamaan dengan
+          <em>Slot 1 (topArticle)</em> agar layar pertama artikel tetap didominasi judul dan paragraf pembuka, bukan tumpukan iklan.
+        </div>
+      </section>
+
       <!-- BAGIAN 7 -->
       <section id="smart-split-autofill" class="card">
         <h2>7. Cara Kerja Smart Split, Auto-Fill JS &amp; Smart Paste</h2>
@@ -697,7 +723,7 @@
 
       <!-- BAGIAN 8 -->
       <section id="pengaman-off" class="card">
-        <h2>8. Sistem Pengaman Default OFF &amp; Kepatuhan Pasca-Aktivasi</h2>
+        <h2>8. Sistem Pengaman Default OFF, Widget &amp; Komentar Anti-Pelanggaran</h2>
         <p>
           Mind Log mewajibkan <strong>5 syarat aktif bersamaan</strong> agar unit iklan manual tampil di browser pengunjung:
         </p>
@@ -732,12 +758,18 @@
               <td>Slot tersebut dilewati</td>
             </tr>
             <tr>
-              <td><strong>5. Konteks Halaman</strong></td>
-              <td>Berada di halaman baca artikel berstatus <code>published</code></td>
+              <td><strong>5. Konteks Halaman &amp; Visibilitas</strong></td>
+              <td>Berada di halaman baca artikel berstatus <code>published</code> dan tidak dimatikan oleh aturan visibilitas artikel/tag</td>
               <td>Tidak pernah muncul di <code>Draft</code>, Editor Room, Beranda, Arsip Tag, atau halaman Legal</td>
             </tr>
           </tbody>
         </table>
+
+        <ul>
+          <li>
+            <strong>Perlindungan Kolom Komentar &amp; Widget Interaktif:</strong> Kolom komentar (<code>ArticleCommentsSection.tsx</code>) ditempatkan di bagian paling bawah setelah <code>bottomArticle</code> dengan filter <em>SEO Value Gate</em> dan moderasi <em>Strict Pending</em> agar kata-kata terlarang/tautan spam tidak merusak kepatuhan AdSense. Sementara itu, bila memakai blok <code>:::widget:::</code> atau kartu afiliasi <code>ShopeeAffiliateCard</code>, pastikan teks penjelas editorial di luar widget tetap kaya (&ge; 300 kata) agar tidak dianggap halaman <em>thin content</em>.
+          </li>
+        </ul>
 
         <p>
           <strong>Catatan Keamanan Akun:</strong> Jangan pernah mengklik iklan Anda sendiri saat menguji tampilan halaman live (termasuk menyuruh teman atau bot melakukannya), karena sistem deteksi <em>invalid traffic</em> Google AdSense sangat sensitif pada akun yang baru disetujui.
@@ -781,39 +813,39 @@
           <tbody>
             <tr>
               <td><code>src/types/note.ts</code></td>
-              <td>Definisi tipe <code>AdSenseSlotFormat</code>, <code>AdSenseManualSlotConfig</code>, dan <code>AdSenseManualSlotsConfig</code>.</td>
+              <td>Definisi tipe <code>AdSenseSlotFormat</code>, <code>AdSenseManualSlotConfig</code>, <code>AdSenseManualSlotsConfig</code>, dan <code>HeroArticleAdConfig</code>.</td>
             </tr>
             <tr>
               <td><code>src/lib/adsense.ts</code></td>
-              <td>Audit kesiapan AdSense, validasi Publisher ID &amp; Slot ID, generator <code>ads.txt</code>, generator snippet <code>buildAdSenseSlotSnippet</code>, parser <code>parseAdSenseUnitSnippet</code>, guard <code>isManualAdsGloballyReady</code>, dan injeksi head <code>syncAdSenseHeadTags</code>.</td>
+              <td>Audit kesiapan AdSense 7 poin, validasi Publisher ID &amp; Slot ID, generator <code>ads.txt</code>, <code>buildAdSenseSlotSnippet</code>, <code>parseAdSenseUnitSnippet</code>, normalisasi <code>heroArticleAd</code> (10 slot), dan injeksi head <code>syncAdSenseHeadTags</code>.</td>
             </tr>
             <tr>
-              <td><code>src/lib/config.ts</code></td>
-              <td>Inisialisasi default OFF serta normalisasi runtime konfigurasi <code>adsense.manualAds</code>.</td>
+              <td><code>src/lib/config.ts</code> &amp; <code>src/lib/articleVisibility.ts</code></td>
+              <td>Inisialisasi default OFF, normalisasi runtime konfigurasi <code>adsense</code>, serta pengendali visibilitas iklan per artikel/tag.</td>
             </tr>
             <tr>
               <td><code>src/lib/markdown.ts</code></td>
               <td>Fungsi <code>splitHtmlForMidArticleAd</code> untuk membagi HTML artikel secara aman bagi slot tengah artikel.</td>
             </tr>
             <tr>
-              <td><code>src/components/AdSenseSlot.tsx</code></td>
-              <td>Komponen perender slot iklan <code>&lt;ins class="adsbygoogle"&gt;</code> dan pemanggil <code>adsbygoogle.push({})</code>.</td>
+              <td><code>src/components/AdSenseSlot.tsx</code> &amp; <code>HeroArticleAdBox.tsx</code></td>
+              <td>Komponen perender unit iklan <code>&lt;ins class="adsbygoogle"&gt;</code> dan Hero Promo &amp; AdBox (10 slot HTML custom / AdSense).</td>
             </tr>
             <tr>
               <td><code>src/components/NoteDetailView.tsx</code></td>
-              <td>Integrasi <code>topArticle</code>, <code>midArticle</code>, dan <code>bottomArticle</code> khusus catatan berstatus <code>published</code>.</td>
+              <td>Integrasi <code>HeroArticleAdBox</code>, <code>topArticle</code>, <code>midArticle</code>, dan <code>bottomArticle</code> khusus catatan berstatus <code>published</code>.</td>
             </tr>
             <tr>
               <td><code>src/components/AdSenseComplianceTab.tsx</code></td>
-              <td>UI Menu <strong>7. AdSense &amp; Legal</strong> (Audit 7 poin, form identitas legal, konfigurasi slot manual, Smart Paste, preview kode JS/HTML, &amp; generator <code>ads.txt</code>).</td>
+              <td>UI Menu <strong>7. AdSense &amp; Legal</strong> (Audit 7 poin, form identitas legal, slot manual, Hero Promo &amp; AdBox 10 slot, Smart Paste, preview kode JS/HTML, &amp; generator <code>ads.txt</code>).</td>
             </tr>
             <tr>
-              <td><code>src/components/LegalPagesView.tsx</code> &amp; <code>CookieConsentBanner.tsx</code></td>
-              <td>5 halaman wajib AdSense dan banner persetujuan cookie privasi pengunjung.</td>
+              <td><code>src/components/LegalPagesView.tsx</code>, <code>CookieConsentBanner.tsx</code> &amp; <code>BannerRotatorDisplay.tsx</code></td>
+              <td>5 halaman wajib AdSense, banner persetujuan cookie privasi pengunjung, serta rotasi 10 slot banner opsional.</td>
             </tr>
             <tr>
               <td><code>worker.js</code></td>
-              <td>Sanitasi server-side <code>adsense.manualAds</code> pada <code>sanitizeSiteConfigPayload</code> serta penyajian <code>/ads.txt</code> otomatis di Mode Cloudflare D1.</td>
+              <td>Sanitasi server-side <code>adsense.manualAds</code> dan <code>adsense.heroArticleAd</code> pada <code>sanitizeSiteConfigPayload</code> serta penyajian <code>/ads.txt</code> otomatis di Mode Cloudflare D1.</td>
             </tr>
           </tbody>
         </table>

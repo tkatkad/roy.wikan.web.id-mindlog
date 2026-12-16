@@ -218,7 +218,7 @@ export function CommentsAdminTab({
       await storage.replyAdminComment({
         parentId: parentComment.id,
         content: clean,
-        authorName: cfgDraft.site.author || cfgDraft.site.title || 'Penulis',
+        authorName: cfgDraft.site.author || cfgDraft.site.title || (en ? 'Author' : 'Penulis'),
       });
       setReplyOpenId(null);
       setReplyText('');
@@ -1037,7 +1037,9 @@ export function CommentsAdminTab({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Cloudflare Turnstile Site Key (Publik)
+                  {en
+                    ? 'Cloudflare Turnstile Site Key (Public)'
+                    : 'Cloudflare Turnstile Site Key (Publik)'}
                 </label>
                 <input
                   type="text"

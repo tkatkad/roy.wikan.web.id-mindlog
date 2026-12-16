@@ -12,18 +12,18 @@ Panduan ini ditujukan untuk Anda yang melakukan **Fork** repositori GitHub **Min
 
 ## Arsitektur Singkat & Pembagian Peran (Pages vs Worker)
 
-1. Pengunjung membuka `https://domainanda.com` → dilayani sangat cepat dari CDN **Cloudflare Pages** (`dist/`).
-2. Aplikasi React di browser memanggil API backend Anda di `https://mindlog-api.NAMA_AKUN.workers.dev` (atau subdomain API opsional seperti `https://api.domainanda.com`).
-3. **Cloudflare Worker** membaca & menulis catatan, gambar WebP terkompresi, serta statistik kunjungan manusia vs crawler bot (Googlebot, Bingbot, GPTBot, dll.) ke database **Cloudflare D1**.
+1. Pengunjung membuka `https://domainanda.com` → dilayani sangat cepat dari CDN **Cloudflare Pages** (`dist/`) beserta **Edge Function SSR (`functions/[[path]].js`)** untuk merender Open Graph, JSON-LD, komentar SSR, dan proxy `/api/images/*`.
+2. Aplikasi React di browser (dan Edge Function Pages) memanggil API backend Anda di `https://mindlog-api.NAMA_AKUN.workers.dev` (atau subdomain API opsional seperti `https://api.domainanda.com`).
+3. **Cloudflare Worker** membaca & menulis catatan, gambar WebP terkompresi, komentar pembaca, konfigurasi live, serta statistik kunjungan manusia vs crawler bot (termasuk arsip harian) ke database **Cloudflare D1**.
 4. Setiap kali Anda memperbarui kode atau `public/config.js` di GitHub, **Cloudflare Pages** otomatis membangun ulang dan menayangkan versi terbaru.
 
 ### Wajib Dipahami: Mana yang Masuk ke Pages dan Mana yang Masuk ke Worker?
 
 | Pengaturan | Dipasang di Mana? | Penjelasan Penting |
 | :--- | :--- | :--- |
-| **Custom Domain Utama** (`domainanda.com` / `notes.domainanda.com`) | **Cloudflare Pages** *(BUKAN di Worker)* | **Cloudflare Pages** menyajikan aplikasi web & HTML utama. `worker.js` adalah *pure API* (tidak melayani HTML)—jika domain utama diarahkan ke Worker, browser hanya akan mendapat `404 {"error":"Endpoint tidak ditemukan."}`. *(Opsional: Worker cukup memakai URL `.workers.dev`, atau subdomain khusus API seperti `api.domainanda.com`).* |
-| **D1 Database Binding (`DB`)** | **Cloudflare Worker** *(BUKAN di Pages)* | Seluruh query SQL ke D1 (`env.DB`) dijalankan oleh **`worker.js`**. Proyek Cloudflare Pages hanya menyajikan aset statis `dist/` sehingga **tidak memerlukan** binding D1. |
-| **Secret & Environment Variables** (`ADMIN_SECRET`, `ALLOWED_ORIGIN`, `SITE_BASE_URL`, `ADSENSE_PUBLISHER_ID`) | **Cloudflare Worker** *(BUKAN di Pages)* | Semua variabel `env.*` tersebut dibaca oleh **`worker.js`**. Anda **tidak perlu** mengisi variabel lingkungan apa pun di Settings Cloudflare Pages (kecuali opsional `SITE_BASE_URL` saat build statis). |
+| **Custom Domain Utama** (`domainanda.com` / `notes.domainanda.com`) | **Cloudflare Pages** *(BUKAN di Worker)* | **Cloudflare Pages** menyajikan aplikasi web, HTML utama, dan **Edge Function (`functions/[[path]].js`)** untuk meta OG/JSON-LD & SSR komentar. `worker.js` adalah *API server* (tidak melayani halaman utama)—jika domain utama diarahkan langsung ke Worker, browser hanya akan mendapat `404 {"error":"Endpoint tidak ditemukan."}`. *(Opsional: Worker cukup memakai URL `.workers.dev`, atau subdomain khusus API seperti `api.domainanda.com`).* |
+| **D1 Database Binding (`DB`)** | **Cloudflare Worker** *(BUKAN di Pages)* | Seluruh query SQL ke D1 (`env.DB`) dijalankan oleh **`worker.js`**. Proyek Cloudflare Pages cukup membaca API Worker sehingga **tidak memerlukan** binding D1. |
+| **Secret & Environment Variables** (`ADMIN_SECRET`, `TURNSTILE_SECRET_KEY`, `ALLOWED_ORIGIN`, `SITE_BASE_URL`, `ADSENSE_PUBLISHER_ID`) | **Cloudflare Worker** *(BUKAN di Pages)* | Semua variabel `env.*` tersebut dibaca oleh **`worker.js`**. Di Settings Cloudflare Pages Anda hanya perlu menambahkan `VITE_STORAGE_MODE` / `VITE_D1_WORKER_URL` jika memilih bootstrap lewat Environment Variables Pages. |
 
 ---
 
@@ -60,12 +60,14 @@ Database D1 berfungsi menyimpan catatan publik, *draft*, blok gembok terenkripsi
 3. Setelah database dibuat, buka database `mindlog-db` → klik tab **Console**.
 4. Buka file `schema.sql` di repositori GitHub Anda, salin seluruh isi SQL-nya, lalu tempel ke kotak **Console** di Cloudflare D1.
 5. Klik **Execute**.
-6. Pastikan tidak ada error dan kelima tabel berikut terbentuk (cek di tab **Tables**):
-   - `notes`
-   - `images`
-   - `page_views`
-   - `auth_rate_limits`
-   - `site_config` *(menyimpan seluruh pengaturan tema, logo, hero, banner rotator & AdSense secara live tanpa perlu commit ulang `public/config.js`)*
+6. Pastikan tidak ada error dan **ketujuh tabel** berikut terbentuk (cek di tab **Tables**):
+   - `notes` *(artikel, status, ringkasan, visibilitas per artikel, dan mode sampul)*
+   - `images` *(aset gambar WebP terkompresi)*
+   - `page_views` *(log kunjungan manusia & crawler bot real-time)*
+   - `page_views_daily_archive` *(arsip agregat statistik harian > 30 hari agar kuota D1 tetap ringan)*
+   - `auth_rate_limits` *(pembatas laju autentikasi Editor Room)*
+   - `site_config` *(menyimpan seluruh pengaturan tema, logo, hero, banner/Shopee rotator, custom script, komentar, & AdSense secara live)*
+   - `comments` *(komentar pembaca, balasan admin, status moderasi, & hasil SEO Value Gate)*
 
 ---
 
@@ -80,7 +82,7 @@ Worker bertindak sebagai API aman di depan database D1.
 5. Klik **Deploy** di pojok kanan atas untuk menyimpan kode Worker.
 6. Catat alamat URL Worker Anda (contoh: `https://mindlog-api.NAMA_AKUN.workers.dev`).
 
-> **Bagi Pengguna Upgrade dari Versi Lama:** Jika sebelumnya Anda sudah men-deploy `worker.js`, pastikan untuk menyalin ulang isi `worker.js` versi terbaru ke Cloudflare Worker agar seluruh pengaturan Logo (`logoFont`, `logoSloganLayout`, `logoSloganFont`, `logoWordmarkMode`) dan 10 slot `bannerRotator` ikut tersimpan di tabel `site_config` D1.
+> **Bagi Pengguna Upgrade dari Versi Lama:** Jika sebelumnya Anda sudah men-deploy `worker.js`, pastikan untuk menyalin ulang isi `worker.js` versi terbaru ke Cloudflare Worker agar endpoint `/api/config` menyimpan seluruh pengaturan terbaru (`heroArticleAd`, `shopeeRotator`, `customSnippets`, `comments`, `bannerRotator`, serta pengaturan Logo/Hero) dan tabel `comments` maupun `page_views_daily_archive` berjalan mulus.
 
 ### Langkah 4B: Menghubungkan Binding D1 & Environment Variables ke Worker
 
@@ -95,6 +97,8 @@ Masih di halaman Worker `mindlog-api`:
 2. Buka bagian **Variables and Secrets** di tab **Settings** → klik **Add** untuk menambahkan item berikut:
    - **Secret `ADMIN_SECRET`** *(Pilih tipe **Secret**, BUKAN Plaintext)*:
      - Isi dengan password/token acak yang kuat (**minimal 32 karakter**). Token inilah yang nanti dipakai untuk login ke **Editor Room**.
+   - **Secret `TURNSTILE_SECRET_KEY`** *(Opsional — direkomendasikan jika mengaktifkan komentar pembaca)*:
+     - Pilih tipe **Secret** dan isi dengan **Secret Key** dari widget **Cloudflare Turnstile** Anda untuk verifikasi anti-bot komentar di sisi server (lihat [`doku.comment.setting.md`](./doku.comment.setting.md)).
    - **Variable `ALLOWED_ORIGIN`** *(Sangat penting untuk keamanan CORS)*:
      - Isi dengan alamat lengkap domain frontend Anda tanpa garis miring `/` di akhir.
      - Anda dapat memasukkan beberapa origin sekaligus dipisahkan koma (berguna agar alamat preview `.pages.dev` dan domain kustom Anda sama-sama diizinkan), contoh:
@@ -171,10 +175,11 @@ window.DEVLOG_CONFIG = {
 2. Pada dialog login (yang otomatis mendeteksi mode **Cloudflare D1 Worker**), masukkan nilai **`ADMIN_SECRET`** yang Anda buat di Langkah 4B.
 3. Klik **Masuk Editor Room**.
 4. Di dalam Editor Room, Anda kini dapat:
-   - Menulis, mengedit, menyimpan *Draft* (tersembunyi dari publik & tersimpan aman di D1), serta mengunci segmen rahasia dengan `:::locked:::`.
+   - Menulis, mengedit, mengimpor massal, memeriksa H1 (*Cek H1*), menyisipkan blok `:::widget{...}:::`, menyimpan *Draft*, serta mengunci segmen rahasia dengan `:::locked:::`.
    - Mengunggah gambar yang otomatis dikompresi ke WebP dan disimpan di tabel `images` D1.
-   - Memantau **Statistik Pengunjung Manusia & Crawler Bot** (Googlebot, Bingbot, GPTBot, ClaudeBot, dll.) di tab **Statistik**.
-   - Mengubah tema, bahasa (`id-ID` / `en-US`), logo CSS, gaya Hero, 10 slot Banner Rotator, maupun data AdSense & Legal — seluruhnya otomatis tersimpan ke tabel **`site_config`** di D1 tanpa perlu commit `public/config.js` ke GitHub.
+   - Memantau **Statistik Pengunjung Manusia & Crawler Bot** (beserta fitur **Arsip Harian** untuk menjaga efisiensi rows read D1) di tab **Statistik**.
+   - Memoderasi komentar pembaca, membalas, menyematkan komentar, dan mengatur filter SEO/Turnstile di tab **Komentar**.
+   - Mengubah tema (20 palet), bahasa (`id-ID` / `en-US`), studio logo & font, gaya Hero, 10 slot Banner Rotator, Shopee Rotator, Custom Script, maupun data AdSense & Legal — seluruhnya otomatis tersimpan ke tabel **`site_config`** di D1 tanpa perlu commit `public/config.js` ke GitHub.
 
 ---
 
@@ -226,5 +231,5 @@ Dengan domain kustom aktif di Cloudflare Pages + D1, website Anda sudah memenuhi
 | **Error CORS / `403 Origin tidak diizinkan`** | `ALLOWED_ORIGIN` di Worker tidak cocok dengan domain yang dibuka di browser. | Buka **Worker → Settings → Variables and Secrets → `ALLOWED_ORIGIN`**, pastikan berisi origin persis (misal `https://domainanda.com,https://nama-proyek.pages.dev`) tanpa `/` di akhir. |
 | **"Token Admin Worker ditolak oleh server Cloudflare"** | `ADMIN_SECRET` belum dibuat sebagai Secret, salah ketik, atau belum di-deploy ulang. | Periksa **Worker → Settings → Variables and Secrets**, pastikan ada Secret bernama persis `ADMIN_SECRET` dan klik Deploy jika diminta. |
 | **Terkena blokir `429 Too Many Requests` saat login** | Fitur anti-brute-force Worker mengunci IP selama 15 menit setelah 5x salah token. | Tunggu sesuai hitungan detik pada pesan error, lalu login ulang dengan token `ADMIN_SECRET` yang benar. |
-| **Error `DB is undefined` / `500` dari Worker** | Binding D1 `DB` belum terhubung ke Worker atau `schema.sql` belum dijalankan. | Cek **Worker → Settings → Bindings** (Variable name wajib `DB` mengarah ke `mindlog-db`) dan pastikan ke-5 tabel dari `schema.sql` (`notes`, `images`, `page_views`, `auth_rate_limits`, `site_config`) sudah dibuat di Console D1. |
+| **Error `DB is undefined` / `500` dari Worker** | Binding D1 `DB` belum terhubung ke Worker atau `schema.sql` belum dijalankan. | Cek **Worker → Settings → Bindings** (Variable name wajib `DB` mengarah ke `mindlog-db`) dan pastikan ketujuh tabel dari `schema.sql` (`notes`, `images`, `page_views`, `page_views_daily_archive`, `auth_rate_limits`, `site_config`, `comments`) sudah dibuat di Console D1. |
 | **Gambar gagal diunggah ("melewati batas aman D1")** | Ukuran payload WebP melebihi batas aman row D1 (`550 KB`). | Kompresor bawaan mengecilkan gambar ke `< 450 KB`; untuk gambar beresolusi sangat ekstrem, perkecil dimensi atau *crop* gambar sebelum diunggah. |

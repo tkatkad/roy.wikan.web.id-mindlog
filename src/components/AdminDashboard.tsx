@@ -1414,6 +1414,7 @@ export function AdminDashboard({
       interval: cfgDraft.site.heroTitleRotationInterval || '1h',
       notes,
       manualOffset: heroAutoPreviewOffset,
+      en,
     });
 
   const handleLiveSiteAppearance = (
@@ -2098,28 +2099,46 @@ export function AdminDashboard({
           const sentences = extractRandomPublicSentences(n, 3);
           const formatted =
             sentences.length > 0
-              ? sentences.map((s, sIdx) => `   - Kalimat ${sIdx + 1}: ${s}`).join('\n')
-              : `   - Ringkasan: ${n.summary || n.title}`;
-          return `${idx + 1}. Judul: "${n.title}"\n${formatted}`;
+              ? sentences
+                  .map((s, sIdx) => `   - ${en ? 'Sentence' : 'Kalimat'} ${sIdx + 1}: ${s}`)
+                  .join('\n')
+              : `   - ${en ? 'Summary' : 'Ringkasan'}: ${n.summary || n.title}`;
+          return `${idx + 1}. ${en ? 'Title' : 'Judul'}: "${n.title}"\n${formatted}`;
         })
         .join('\n\n');
 
       const siteName = (cfgDraft.site.title || config.site.title || 'Mind Log').trim();
-      const promptText = [
-        'Kamu adalah penulis media massa senior sejak zaman belum ada internet (era redaksi cetak surat kabar dan majalah) yang ahli menulis Tajuk Rencana atau Opini Redaksi.',
-        '',
-        `Berikut adalah cuplikan masing-masing 3 kalimat acak dari ${matchingNotes.length} artikel bertopik #${cleanKey} di situs ${siteName}.`,
-        `Tolong ambil benang merah dari seluruh cuplikan tersebut, lalu tulis ulang (rewrite) menjadi 1–2 paragraf pengantar Hub Topik #${cleanKey} (sekitar 100–160 kata) sebagaimana Tajuk Rencana redaksi media massa atau opini redaksi.`,
-        '',
-        'Pedoman penulisan:',
-        '1. Perhatikan penulisan huruf kapital secara ketat sesuai EYD/PUEBI (huruf kapital hanya pada awal kalimat, nama diri, akronim/istilah resmi; jangan menulis huruf kapital di tengah kalimat atau gaya Title Case yang salah).',
-        '2. Langsung tulis 1–2 paragraf esai/tajuk yang mengalir, jernih, kritis, dan bernas tanpa judul, tanpa daftar poin, tanpa hashtag (#), dan tanpa kalimat pembuka basa-basi.',
-        `3. Pastikan teksnya padat nilai tambah dan relevan untuk SEO sebagai paragraf pengantar halaman indeks topik #${cleanKey}.`,
-        '',
-        `Cuplikan 3 kalimat acak dari masing-masing (${matchingNotes.length}) artikel bertopik #${cleanKey}:`,
-        '',
-        articleSnippets,
-      ].join('\n');
+      const promptText = en
+        ? [
+            'You are a senior print-era newspaper and magazine editorial columnist skilled at writing sharp, authoritative editorial essays.',
+            '',
+            `Below are 3 randomly sampled sentences from each of the ${matchingNotes.length} published articles tagged #${cleanKey} on ${siteName}.`,
+            `Synthesize the common thread across these excerpts and write 1–2 crisp, insightful introductory paragraphs for the #${cleanKey} Topic Hub (around 100–160 words) in the voice of a seasoned editorial opinion column.`,
+            '',
+            'Writing guidelines:',
+            '1. Follow proper sentence capitalization strictly (avoid unnecessary Title Case in body prose).',
+            '2. Write 1–2 flowing, clear, critical, and substantive paragraphs directly—no headings, no bullet lists, no hashtags (#), and no cliché filler openings.',
+            `3. Keep the copy high-value and SEO-relevant as the introductory editorial overview for the #${cleanKey} topic index page.`,
+            '',
+            `Random 3-sentence excerpts from each of the (${matchingNotes.length}) #${cleanKey} articles:`,
+            '',
+            articleSnippets,
+          ].join('\n')
+        : [
+            'Kamu adalah penulis media massa senior sejak zaman belum ada internet (era redaksi cetak surat kabar dan majalah) yang ahli menulis Tajuk Rencana atau Opini Redaksi.',
+            '',
+            `Berikut adalah cuplikan masing-masing 3 kalimat acak dari ${matchingNotes.length} artikel bertopik #${cleanKey} di situs ${siteName}.`,
+            `Tolong ambil benang merah dari seluruh cuplikan tersebut, lalu tulis ulang (rewrite) menjadi 1–2 paragraf pengantar Hub Topik #${cleanKey} (sekitar 100–160 kata) sebagaimana Tajuk Rencana redaksi media massa atau opini redaksi.`,
+            '',
+            'Pedoman penulisan:',
+            '1. Perhatikan penulisan huruf kapital secara ketat sesuai EYD/PUEBI (huruf kapital hanya pada awal kalimat, nama diri, akronim/istilah resmi; jangan menulis huruf kapital di tengah kalimat atau gaya Title Case yang salah).',
+            '2. Langsung tulis 1–2 paragraf esai/tajuk yang mengalir, jernih, kritis, dan bernas tanpa judul, tanpa daftar poin, tanpa hashtag (#), dan tanpa kalimat pembuka basa-basi.',
+            `3. Pastikan teksnya padat nilai tambah dan relevan untuk SEO sebagai paragraf pengantar halaman indeks topik #${cleanKey}.`,
+            '',
+            `Cuplikan 3 kalimat acak dari masing-masing (${matchingNotes.length}) artikel bertopik #${cleanKey}:`,
+            '',
+            articleSnippets,
+          ].join('\n');
 
       const copied = await copyTextSafe(promptText);
       if (copied) {

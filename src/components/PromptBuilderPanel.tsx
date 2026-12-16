@@ -218,17 +218,42 @@ const DEFAULT_DRAFT: PromptBuilderDraft = {
   widgetSliderSensitivityMatrix: true,
 };
 
+function getLocalizedDefaultDraft(en: boolean): PromptBuilderDraft {
+  if (!en) return DEFAULT_DRAFT;
+  return {
+    ...DEFAULT_DRAFT,
+    var_bahasa: 'English',
+    widgetToolName: 'COGS, Break-Even Point & Profit Margin Calculator + Excel (.xlsx)',
+    widgetToolId: 'cogs-profit-margin-calculator',
+    widgetSeoKeyword: 'cogs break even point and profit margin calculator',
+    widgetTargetAudience: 'small business owners, e-commerce sellers, and F&B operators',
+    widgetInputsSpec:
+      'Raw material cost, packaging cost per unit, labor & overhead cost, production units, marketplace fee (%), and target profit margin (%)',
+    widgetFormulaSpec:
+      'COGS/unit = Total Production Cost / Units; Ideal Selling Price = COGS / (1 - (Margin% + MarketplaceFee%)/100); Net Profit/unit = Selling Price - COGS - Marketplace Fee; Break-Even Units = Fixed Cost / (Selling Price - Variable Cost/unit)',
+    widgetLanguage: 'English',
+    widgetSliderVariablesSpec:
+      'Raw material cost, packaging cost per unit, marketplace fee (%), target profit margin (%)',
+  };
+}
+
 const QUICK_LANGUAGES = ['Bahasa Indonesia', 'English', 'Basa Jawa', 'Bahasa Melayu'];
 
-const STAGE3_ACTION_PRIMARY_OPTIONS = [
-  'Sunting ulang',
-  'Perbaiki alur',
-  'Rombak struktur',
-  'Ringkas & rapikan',
-  'Audit & poles',
+interface BilingualOption {
+  value: string;
+  labelId: string;
+  labelEn: string;
+}
+
+const STAGE3_ACTION_PRIMARY_OPTIONS: BilingualOption[] = [
+  { value: 'Sunting ulang', labelId: 'Sunting ulang', labelEn: 'Re-edit' },
+  { value: 'Perbaiki alur', labelId: 'Perbaiki alur', labelEn: 'Improve flow' },
+  { value: 'Rombak struktur', labelId: 'Rombak struktur', labelEn: 'Restructure' },
+  { value: 'Ringkas & rapikan', labelId: 'Ringkas & rapikan', labelEn: 'Condense & tidy' },
+  { value: 'Audit & poles', labelId: 'Audit & poles', labelEn: 'Audit & polish' },
 ];
 
-const STAGE3_ACTION_SECONDARY_OPTIONS = [
+const STAGE3_ACTION_SECONDARY_OPTIONS: BilingualOption[] = [
   { value: 'kembangkan', labelId: 'dan kembangkan', labelEn: 'and expand' },
   { value: 'perdalam argumennya', labelId: 'dan perdalam argumennya', labelEn: 'and deepen arguments' },
   { value: 'perkaya contoh nyatanya', labelId: 'dan perkaya contoh nyatanya', labelEn: 'and enrich real examples' },
@@ -236,52 +261,126 @@ const STAGE3_ACTION_SECONDARY_OPTIONS = [
   { value: '', labelId: 'tanpa pengembangan tambahan', labelEn: 'without extra expansion' },
 ];
 
-const STAGE3_TONE_OPTIONS = [
-  'hidup',
-  'bernas',
-  'natural',
-  'mengalir',
-  'empatik',
-  'kritis',
-  'ringkas',
-  'persuasif',
-  'informatif',
+const STAGE3_TONE_OPTIONS: BilingualOption[] = [
+  { value: 'hidup', labelId: 'hidup', labelEn: 'lively' },
+  { value: 'bernas', labelId: 'bernas', labelEn: 'insightful' },
+  { value: 'natural', labelId: 'natural', labelEn: 'natural' },
+  { value: 'mengalir', labelId: 'mengalir', labelEn: 'flowing' },
+  { value: 'empatik', labelId: 'empatik', labelEn: 'empathetic' },
+  { value: 'kritis', labelId: 'kritis', labelEn: 'critical' },
+  { value: 'ringkas', labelId: 'ringkas', labelEn: 'concise' },
+  { value: 'persuasif', labelId: 'persuasif', labelEn: 'persuasive' },
+  { value: 'informatif', labelId: 'informatif', labelEn: 'informative' },
 ];
 
-const STAGE3_PERSONA_OPTIONS = [
-  'editor',
-  'kolumnis',
-  'jurnalis',
-  'praktisi',
-  'penulis esai',
-  'mentor',
+const STAGE3_PERSONA_OPTIONS: BilingualOption[] = [
+  { value: 'editor', labelId: 'editor', labelEn: 'editor' },
+  { value: 'kolumnis', labelId: 'kolumnis', labelEn: 'columnist' },
+  { value: 'jurnalis', labelId: 'jurnalis', labelEn: 'journalist' },
+  { value: 'praktisi', labelId: 'praktisi', labelEn: 'practitioner' },
+  { value: 'penulis esai', labelId: 'penulis esai', labelEn: 'essayist' },
+  { value: 'mentor', labelId: 'mentor', labelEn: 'mentor' },
 ];
 
-const STAGE3_QUICK_EXPERTISE = [
-  'pendidikan dasar',
-  'parenting & keluarga',
-  'teknologi & software',
-  'keuangan pribadi',
-  'kesehatan',
-  'bisnis & UMKM',
-  'literasi digital',
+const STAGE3_QUICK_EXPERTISE: BilingualOption[] = [
+  { value: 'pendidikan dasar', labelId: 'pendidikan dasar', labelEn: 'elementary education' },
+  { value: 'parenting & keluarga', labelId: 'parenting & keluarga', labelEn: 'parenting & family' },
+  { value: 'teknologi & software', labelId: 'teknologi & software', labelEn: 'technology & software' },
+  { value: 'keuangan pribadi', labelId: 'keuangan pribadi', labelEn: 'personal finance' },
+  { value: 'kesehatan', labelId: 'kesehatan', labelEn: 'health & wellness' },
+  { value: 'bisnis & UMKM', labelId: 'bisnis & UMKM', labelEn: 'business & SMBs' },
+  { value: 'literasi digital', labelId: 'literasi digital', labelEn: 'digital literacy' },
 ];
 
-const STAGE3_IMAGE_SOURCE_OPTIONS = [
-  'boleh hanya url dari luar website',
-  'gunakan URL gambar berlisensi bebas (Wikimedia/Unsplash) yang relevan',
-  'cukup beri saran penempatan & deskripsi gambar (tanpa URL acak)',
+const STAGE3_BULLET_STYLE_OPTIONS: BilingualOption[] = [
+  { value: 'point-point', labelId: 'point-point', labelEn: 'bullet points' },
+  { value: 'daftar poin bernomor', labelId: 'daftar poin bernomor', labelEn: 'numbered list' },
+  { value: 'checklist langkah praktis', labelId: 'checklist langkah praktis', labelEn: 'actionable checklist' },
 ];
 
-const WIDGET_TOOL_CATEGORIES = [
-  'Kombinasi (Kalkulator + Konverter + Export .xlsx)',
-  'Simulasi Mortgage / Kredit / Properti',
-  'Kalkulator Finansial / Bisnis / Pajak',
-  'Kalkulator Asuransi / Hukum / Investasi & Energi',
-  'Konverter Satuan / Unit Converter Multi-Skala',
-  'Generator Template Excel (.xlsx) Berumus Aktif',
-  'Kalkulator Kesehatan / Edukasi / Teknik',
+const STAGE3_TABLE_STYLE_OPTIONS: BilingualOption[] = [
+  { value: 'tabel', labelId: 'tabel', labelEn: 'table' },
+  { value: 'tabel perbandingan', labelId: 'tabel perbandingan', labelEn: 'comparison table' },
+  { value: 'tabel ringkasan praktis', labelId: 'tabel ringkasan praktis', labelEn: 'quick-reference summary table' },
 ];
+
+const STAGE3_QUOTE_STYLE_OPTIONS: BilingualOption[] = [
+  { value: 'quotes/highlight', labelId: 'quotes/highlight', labelEn: 'quotes/highlights' },
+  { value: 'blockquote kutipan penting', labelId: 'blockquote kutipan penting', labelEn: 'key takeaway blockquote' },
+  { value: 'highlight poin kunci', labelId: 'highlight poin kunci', labelEn: 'key insight callout' },
+];
+
+const STAGE3_IMAGE_SIZE_OPTIONS: Array<{
+  value: 'kecil' | 'sedang' | 'thumbnail';
+  labelId: string;
+  labelEn: string;
+}> = [
+  { value: 'kecil', labelId: 'kecil', labelEn: 'small' },
+  { value: 'sedang', labelId: 'sedang', labelEn: 'medium' },
+  { value: 'thumbnail', labelId: 'thumbnail', labelEn: 'thumbnail' },
+];
+
+const STAGE3_IMAGE_SOURCE_OPTIONS: BilingualOption[] = [
+  {
+    value: 'boleh hanya url dari luar website',
+    labelId: 'boleh hanya url dari luar website',
+    labelEn: 'external image URLs only are allowed',
+  },
+  {
+    value: 'gunakan URL gambar berlisensi bebas (Wikimedia/Unsplash) yang relevan',
+    labelId: 'gunakan URL gambar berlisensi bebas (Wikimedia/Unsplash) yang relevan',
+    labelEn: 'use relevant open-licensed image URLs (Wikimedia/Unsplash)',
+  },
+  {
+    value: 'cukup beri saran penempatan & deskripsi gambar (tanpa URL acak)',
+    labelId: 'cukup beri saran penempatan & deskripsi gambar (tanpa URL acak)',
+    labelEn: 'only suggest placement & alt descriptions (no random URLs)',
+  },
+];
+
+const WIDGET_TOOL_CATEGORIES: BilingualOption[] = [
+  {
+    value: 'Kombinasi (Kalkulator + Konverter + Export .xlsx)',
+    labelId: 'Kombinasi (Kalkulator + Konverter + Export .xlsx)',
+    labelEn: 'All-in-One (Calculator + Converter + .xlsx Export)',
+  },
+  {
+    value: 'Simulasi Mortgage / Kredit / Properti',
+    labelId: 'Simulasi Mortgage / Kredit / Properti',
+    labelEn: 'Mortgage / Loan / Real Estate Simulator',
+  },
+  {
+    value: 'Kalkulator Finansial / Bisnis / Pajak',
+    labelId: 'Kalkulator Finansial / Bisnis / Pajak',
+    labelEn: 'Financial / Business / Tax Calculator',
+  },
+  {
+    value: 'Kalkulator Asuransi / Hukum / Investasi & Energi',
+    labelId: 'Kalkulator Asuransi / Hukum / Investasi & Energi',
+    labelEn: 'Insurance / Legal / Investment & Energy Calculator',
+  },
+  {
+    value: 'Konverter Satuan / Unit Converter Multi-Skala',
+    labelId: 'Konverter Satuan / Unit Converter Multi-Skala',
+    labelEn: 'Multi-Scale Unit Converter',
+  },
+  {
+    value: 'Generator Template Excel (.xlsx) Berumus Aktif',
+    labelId: 'Generator Template Excel (.xlsx) Berumus Aktif',
+    labelEn: 'Formula-Active Excel (.xlsx) Template Generator',
+  },
+  {
+    value: 'Kalkulator Kesehatan / Edukasi / Teknik',
+    labelId: 'Kalkulator Kesehatan / Edukasi / Teknik',
+    labelEn: 'Health / Education / Engineering Calculator',
+  },
+];
+
+function getOptionLabel(options: BilingualOption[], value: string, en: boolean): string {
+  const found = options.find((opt) => opt.value === value);
+  if (found) return en ? found.labelEn : found.labelId;
+  return value;
+}
 
 type WidgetCountryCode =
   | 'USA'
@@ -1210,7 +1309,7 @@ function clampWidgetHeight(value: unknown): number {
   return Math.max(260, Math.min(1400, Math.round(num)));
 }
 
-function deriveSliderVariablesHint(inputsSpec: string): string {
+function deriveSliderVariablesHint(inputsSpec: string, en = false): string {
   const cleaned = (inputsSpec || '')
     .replace(/\([^)]*\)/g, '')
     .split(/[,;]/)
@@ -1225,21 +1324,24 @@ function deriveSliderVariablesHint(inputsSpec: string): string {
     .slice(0, 4);
 
   if (cleaned.length === 0) {
-    return 'Variabel numerik & persentase utama dalam formula (sinkron dua arah slider <-> kolom angka)';
+    return en
+      ? 'Key numeric & percentage variables in the formula (two-way sync slider <-> number input)'
+      : 'Variabel numerik & persentase utama dalam formula (sinkron dua arah slider <-> kolom angka)';
   }
   return cleaned.join(', ');
 }
 
-function loadSavedDraft(): PromptBuilderDraft {
-  if (typeof window === 'undefined') return DEFAULT_DRAFT;
+function loadSavedDraft(en = false): PromptBuilderDraft {
+  const fallback = getLocalizedDefaultDraft(en);
+  if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_DRAFT;
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PromptBuilderDraft> & {
       humanSentenceRhythm?: boolean;
       humanReflectiveTone?: boolean;
     };
-    if (!parsed || typeof parsed !== 'object') return DEFAULT_DRAFT;
+    if (!parsed || typeof parsed !== 'object') return fallback;
     return {
       var_akibat: typeof parsed.var_akibat === 'string' ? parsed.var_akibat : '',
       var_maka: typeof parsed.var_maka === 'string' ? parsed.var_maka : '',
@@ -1249,7 +1351,7 @@ function loadSavedDraft(): PromptBuilderDraft {
       var_bahasa:
         typeof parsed.var_bahasa === 'string' && parsed.var_bahasa.trim()
           ? parsed.var_bahasa
-          : DEFAULT_DRAFT.var_bahasa,
+          : fallback.var_bahasa,
       var_proposaljudul:
         typeof parsed.var_proposaljudul === 'string' ? parsed.var_proposaljudul : '',
       ruleFormatGuide:
@@ -1552,14 +1654,14 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
   notes = [],
   en,
 }) => {
-  const [draft, setDraft] = useState<PromptBuilderDraft>(() => loadSavedDraft());
+  const [draft, setDraft] = useState<PromptBuilderDraft>(() => loadSavedDraft(en));
   const [activeStep, setActiveStep] = useState<'all' | 1 | 2 | 3 | 'widget'>(() =>
     stage3Preset ? 3 : 'all'
   );
   const [copiedStage, setCopiedStage] = useState<1 | 2 | 3 | 'widget' | null>(null);
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [selectedNoteSlug, setSelectedNoteSlug] = useState<string>(
-    () => stage3Preset?.slug || loadSavedDraft().stage3SelectedNoteSlug || ''
+    () => stage3Preset?.slug || loadSavedDraft(en).stage3SelectedNoteSlug || ''
   );
   const [stage3NoteQuery, setStage3NoteQuery] = useState('');
   const [stage3StatusFilter, setStage3StatusFilter] = useState<'all' | 'draft' | 'published'>('all');
@@ -1623,7 +1725,21 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
     const padahal = draft.var_padahal.trim() || '[var_padahal]';
     const bahkan = draft.var_bahkan.trim() || '[var_bahkan]';
     const tetapi = draft.var_tetapi.trim() || '[var_tetapi]';
-    const bahasa = draft.var_bahasa.trim() || '[var_bahasa]';
+    const bahasa = draft.var_bahasa.trim() || (en ? 'English' : '[var_bahasa]');
+
+    if (en) {
+      return [
+        `In your view, as a consequence / impact of: ${akibat}`,
+        `therefore: ${maka}`,
+        `Yet in reality, ${padahal},`,
+        `in fact ${bahkan}.`,
+        '',
+        `However, ${tetapi}.`,
+        '',
+        'From that tension, first propose an overarching theme angle.',
+        `Then generate 10 compelling article title ideas around this topic in ${bahasa}, so I can shortlist them. Do not write the full articles yet until I tell you which ones to expand.`,
+      ].join('\n');
+    }
 
     return [
       `Menurutmu akibat / dampak dari : ${akibat}`,
@@ -1637,6 +1753,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
       `Lalu buat 10 ide judul artikel yang terkait topik itu, dalam bahasa ${bahasa}, nanti aku pilah. Jangan bikin artikelnya dulu sebelum kusuruh.`,
     ].join('\n');
   }, [
+    en,
     draft.var_akibat,
     draft.var_maka,
     draft.var_padahal,
@@ -1663,6 +1780,159 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
       : rawProposal;
 
     const lines: string[] = [];
+
+    if (en) {
+      if (draft.ruleFormatGuide) {
+        lines.push(
+          'I have uploaded the article formatting guide file expected by the Mind Log importer.'
+        );
+      }
+
+      lines.push(`Your task: write full articles for these selected title proposals: ${formattedProposal},`);
+
+      if (draft.ruleFormatGuide) {
+        lines.push('strictly following the formatting schema in the uploaded .md guide file,');
+      }
+
+      if (draft.ruleSeoEeat && draft.ruleNoH1) {
+        lines.push('applying strong on-page SEO and E-E-A-T principles. Do not include any H1 (#) tag inside the article body.');
+      } else if (draft.ruleSeoEeat) {
+        lines.push('applying strong on-page SEO and E-E-A-T principles.');
+      } else if (draft.ruleNoH1) {
+        lines.push('Do not include any H1 (#) tag inside the article body.');
+      }
+
+      if (draft.columnistBriefEnabled) {
+        const bidang = draft.var_bidang.trim() || '[var_bidang]';
+        const bahasa = draft.var_bahasa.trim() || 'English';
+        const reader1 = draft.var_target_reader1.trim() || '[var_target_reader1]';
+        const reader2 = draft.var_target_reader2.trim() || '[var_target_reader2]';
+        const topic =
+          draft.var_topic.trim() ||
+          '[var_topic: e.g. general high school vs. specialized vocational tracks in the AI era]';
+        const sideA = draft.var_A.trim() || '[var_A]';
+        const sideB = draft.var_B.trim() || '[var_B]';
+        const segiVital = draft.var_berbagai_segi_vital.trim() || '[var_berbagai_segi_vital]';
+
+        lines.push('');
+        lines.push(
+          `Write as a realistic, empathetic, and incisive ${bidang} columnist—not a cliché motivational speaker or stiff encyclopedia. Use crisp, natural, grounded ${bahasa} tailored for ${reader1} and ${reader2}.`
+        );
+        lines.push('');
+        lines.push('Context & Angle:');
+        lines.push(`Explore this topic: ${topic}.`);
+        lines.push(
+          `Avoid simplistic black-and-white answers. Show the real paradoxes and trade-offs: when ${sideA} excels, when ${sideB} makes more sense, and what hidden pitfalls exist in each path ${segiVital}`
+        );
+
+        if (draft.columnistIncludeAntiCadence) {
+          lines.push('');
+          lines.push('Style & Rhythm Rules (Anti-"AI Cadence"):');
+          lines.push(
+            '- Target roughly 900–1,100 words so every claim has concrete depth rather than shallow bullet filler.'
+          );
+          lines.push(
+            '- Vary sentence length naturally: alternate analytical multi-clause sentences with short, punchy statements that let the reader breathe.'
+          );
+          lines.push(
+            '- Never open paragraphs with robotic transitions such as "In today\'s modern era,", "Undeniably,", "Ultimately,", "Moreover,", or "Furthermore,".'
+          );
+          lines.push(
+            '- Weave in 1–2 concrete everyday scenarios (e.g., family budget trade-offs, workplace dynamics, or real learning habits) without fabricating fake statistics.'
+          );
+          lines.push(
+            '- Acknowledge real-world limitations or uncertainty honestly so the writing feels seasoned and human.'
+          );
+        }
+
+        if (draft.columnistIncludeStructure) {
+          lines.push('');
+          lines.push('Structure:');
+          lines.push('- An opening hook that immediately touches the core tension.');
+          lines.push('- Informative, specific H2 subheadings (##) rather than generic labels.');
+          lines.push(
+            '- A closing section offering a practical decision framework rather than preachy platitudes.'
+          );
+        }
+      }
+
+      if (draft.humanTouchEnabled) {
+        const humanRules: string[] = [];
+        const typoLimit = clampTypoMax(draft.humanTypoMaxPerArticle);
+
+        if (draft.humanFirstHandExp) {
+          humanRules.push(
+            '- First-Hand Experience & Local Context: rely on tangible everyday situations (family, work, local reality) instead of abstract generic examples; admit trade-offs openly (when an approach works and when it backfires).'
+          );
+        }
+
+        if (draft.humanAiCadence) {
+          humanRules.push(
+            '- Break "AI Cadence": mix direct short sentences with natural flowing prose; eliminate stacked robotic transitions at the start of paragraphs so shifts feel organic and conversational.'
+          );
+        }
+
+        if (draft.humanClearStance) {
+          humanRules.push(
+            '- Clear Voice & Field Reality: take a reasoned stance on what matters most instead of flatly summarizing pros and cons; contrast ideal theory against real-world friction.'
+          );
+        }
+
+        if (draft.humanTypoEnabled) {
+          humanRules.push(
+            `- Subtle 1-Letter Slip (controlled human typo): include at most ${typoLimit} minor natural typos per article only on common narrative words.`
+          );
+        }
+
+        if (humanRules.length > 0) {
+          humanRules.push(
+            '- SEO & E-E-A-T Quality Guardrail: preserve accuracy and structure; NEVER alter headings (H2/H3), technical/code terms, numbers/stats, URLs/links, brand names, or target SEO keywords.'
+          );
+          lines.push('');
+          lines.push('Human Touch Additions (Natural Pacing & Voice):');
+          lines.push(...humanRules);
+        }
+      }
+
+      if (draft.ruleHelpfulDepthFaq || draft.ruleVisitorNeedsSection) {
+        const minWords = Math.max(
+          500,
+          Math.min(2500, Math.round(Number(draft.ruleHelpfulMinWords) || 800))
+        );
+        lines.push('');
+        lines.push(
+          'Article Depth Architecture (AdSense Thin-Content & Google Helpful Content Safe):'
+        );
+        if (draft.ruleHelpfulDepthFaq) {
+          lines.push(
+            `- Informative prose length of at least ${minWords} words so coverage is thorough, genuinely useful, and passes Google Helpful Content & AdSense quality checks.`
+          );
+          lines.push(
+            '- Open with 1–2 intro paragraphs that directly answer search intent without throat-clearing fluff.'
+          );
+        }
+        if (draft.ruleVisitorNeedsSection) {
+          lines.push(
+            '- Include a dedicated section ## Who Needs This Information, Strategy, Formula, or Tool? — clearly explain which reader segments need this guide/tool, the real-world situations where they rely on it, and the exact decisions it helps them make.'
+          );
+        }
+        if (draft.ruleHelpfulDepthFaq) {
+          lines.push(
+            '- Include an ## Frequently Asked Questions (FAQ) section near the end before the conclusion (3–5 authentic reader questions with concise, honest, actionable answers).'
+          );
+        }
+      }
+
+      if (draft.ruleSingleMdFile) {
+        lines.push('');
+        lines.push(
+          'Combine all generated articles into a single downloadable .md file ready to upload into the Mind Log article importer.'
+        );
+      }
+
+      return lines.join('\n');
+    }
+
     if (draft.ruleFormatGuide) {
       lines.push(
         'Saya sudah unggah file panduan format artikel yang ditetapkan oleh code pengimpor artikel.'
@@ -1813,6 +2083,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
 
     return lines.join('\n');
   }, [
+    en,
     draft.var_proposaljudul,
     draft.var_bahasa,
     draft.ruleFormatGuide,
@@ -1841,24 +2112,151 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
   ]);
 
   const stage3Prompt = useMemo(() => {
-    const actionPrimary = draft.stage3ActionPrimary.trim() || 'Sunting ulang';
-    const actionSecondary = draft.stage3ActionSecondary.trim();
+    const actionPrimary = getOptionLabel(
+      STAGE3_ACTION_PRIMARY_OPTIONS,
+      draft.stage3ActionPrimary.trim() || 'Sunting ulang',
+      en
+    );
+    const actionSecondaryRaw = draft.stage3ActionSecondary.trim();
+    const actionSecondary = actionSecondaryRaw
+      ? en
+        ? getOptionLabel(STAGE3_ACTION_SECONDARY_OPTIONS, actionSecondaryRaw, true)
+        : actionSecondaryRaw
+      : '';
     const actionPhrase = actionSecondary
-      ? `${actionPrimary} dan ${actionSecondary}`
+      ? en
+        ? `${actionPrimary} ${actionSecondary}`
+        : `${actionPrimary} dan ${actionSecondary}`
       : actionPrimary;
 
-    const cleanTones = draft.stage3Tones.map((t) => t.trim()).filter(Boolean);
+    const cleanTones = draft.stage3Tones
+      .map((t) => getOptionLabel(STAGE3_TONE_OPTIONS, t.trim(), en))
+      .filter(Boolean);
     const tonePhrase =
       cleanTones.length === 0
-        ? 'hidup, bernas, dan natural'
+        ? en
+          ? 'lively, insightful, and natural'
+          : 'hidup, bernas, dan natural'
         : cleanTones.length === 1
         ? cleanTones[0]
         : cleanTones.length === 2
-        ? `${cleanTones[0]} dan ${cleanTones[1]}`
-        : `${cleanTones.slice(0, -1).join(', ')}, dan ${cleanTones[cleanTones.length - 1]}`;
+        ? `${cleanTones[0]} ${en ? 'and' : 'dan'} ${cleanTones[1]}`
+        : `${cleanTones.slice(0, -1).join(', ')}, ${en ? 'and' : 'dan'} ${
+            cleanTones[cleanTones.length - 1]
+          }`;
 
-    const persona = draft.stage3Persona.trim() || 'editor';
-    const expertise = draft.stage3Expertise.trim();
+    const persona = getOptionLabel(
+      STAGE3_PERSONA_OPTIONS,
+      draft.stage3Persona.trim() || 'editor',
+      en
+    );
+    const expertiseRaw = draft.stage3Expertise.trim();
+    const expertise = expertiseRaw
+      ? getOptionLabel(STAGE3_QUICK_EXPERTISE, expertiseRaw, en)
+      : '';
+
+    if (en) {
+      const expertiseClauseEn = expertise ? ` specializing in ${expertise}` : '';
+      const leadSentences: string[] = [
+        `${actionPhrase} the following article so it reads more ${tonePhrase}, as if written by an experienced human ${persona}${expertiseClauseEn}.`,
+      ];
+
+      if (draft.stage3AddBullets) {
+        const style = getOptionLabel(
+          STAGE3_BULLET_STYLE_OPTIONS,
+          draft.stage3BulletsStyle.trim() || 'point-point',
+          true
+        );
+        leadSentences.push(
+          `Add ${style} for ideas that are easier to scan and digest.`
+        );
+      }
+      if (draft.stage3AddTable) {
+        const style = getOptionLabel(
+          STAGE3_TABLE_STYLE_OPTIONS,
+          draft.stage3TableStyle.trim() || 'tabel',
+          true
+        );
+        leadSentences.push(
+          `Include a clear ${style} where comparisons or structured takeaways work better visually.`
+        );
+      }
+      if (draft.stage3AddQuotes) {
+        const style = getOptionLabel(
+          STAGE3_QUOTE_STYLE_OPTIONS,
+          draft.stage3QuoteStyle.trim() || 'quotes/highlight',
+          true
+        );
+        leadSentences.push(
+          `Use ${style} for core insights readers should remember.`
+        );
+      }
+      if (draft.stage3AddImage) {
+        const imgSize =
+          STAGE3_IMAGE_SIZE_OPTIONS.find((s) => s.value === draft.stage3ImageSize)?.labelEn ||
+          'small';
+        const imgRule = getOptionLabel(
+          STAGE3_IMAGE_SOURCE_OPTIONS,
+          draft.stage3ImageSourceRule.trim() || 'boleh hanya url dari luar website',
+          true
+        );
+        leadSentences.push(
+          `Include ${imgSize}-sized supporting image suggestions where visual clarity helps (${imgRule}).`
+        );
+      }
+
+      const lines: string[] = [
+        'Task for AI:',
+        leadSentences.join(' '),
+        '',
+        'Editing Instructions:',
+      ];
+
+      const instructions: string[] = [];
+      if (draft.stage3RuleDeepen) {
+        instructions.push(
+          '- Deepen arguments: Expand sections that feel too brief or generic with clearer cause-and-effect reasoning and concrete everyday scenarios.'
+        );
+      }
+      if (draft.stage3RuleRhythm) {
+        instructions.push(
+          '- Improve sentence rhythm: Break up overly long, convoluted sentences and combine choppy short fragments so the prose flows smoothly when read aloud.'
+        );
+      }
+      if (draft.stage3RuleCleanAi) {
+        instructions.push(
+          '- Clean AI patterns: Remove repetitive ideas that add no value, trim excessive adjectives, and replace stiff transitions with natural connectors.'
+        );
+      }
+      if (draft.stage3RulePreserveFacts) {
+        instructions.push(
+          '- Preserve facts & meaning: Do not alter the core argument stance or invent unsupported claims or numbers.'
+        );
+      }
+
+      if (instructions.length > 0) {
+        lines.push(...instructions);
+      } else {
+        lines.push('- Edit for natural flow, clarity, and readability without altering facts.');
+      }
+
+      lines.push('');
+      lines.push(
+        `Format your response in ${draft.stage3OutputFormat} so it can be copy-pasted directly back into the text editor without cleanup.`
+      );
+      if (draft.stage3DirectCopyNoWrapper) {
+        lines.push(
+          'Output note: Return only the polished article body directly with no intro/outro chatter and no code fence wrapper (```). Do not include an H1 (#) heading.'
+        );
+      }
+
+      lines.push('');
+      lines.push('Draft Text:');
+      lines.push(draft.stage3DraftText.trim() || '[paste your article draft here]');
+
+      return lines.join('\n');
+    }
+
     const expertiseClause = expertise ? ` dalam bidang ${expertise}` : '';
 
     const leadSentences: string[] = [
@@ -1943,6 +2341,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
 
     return lines.join('\n');
   }, [
+    en,
     draft.stage3ActionPrimary,
     draft.stage3ActionSecondary,
     draft.stage3Tones,
@@ -2022,21 +2421,188 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
   }, [draft.stage3DraftText]);
 
   const widgetToolsPrompt = useMemo(() => {
-    const toolName = draft.widgetToolName.trim() || '[Nama/Judul Widget Alat Interaktif]';
+    const toolName =
+      draft.widgetToolName.trim() ||
+      (en ? '[Interactive Widget Title]' : '[Nama/Judul Widget Alat Interaktif]');
     const cleanToolId =
       draft.widgetToolId
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9-]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'alat-interaktif-kustom';
-    const category = draft.widgetToolCategory.trim() || 'Kalkulator / Konverter Interaktif';
-    const keyword = draft.widgetSeoKeyword.trim() || '[kata kunci SEO target]';
-    const audience = draft.widgetTargetAudience.trim() || '[target pembaca]';
-    const inputs = draft.widgetInputsSpec.trim() || '[daftar kolom input pengguna]';
-    const formula = draft.widgetFormulaSpec.trim() || '[rumus / logika perhitungan]';
+        .replace(/^-+|-+$/g, '') || 'custom-interactive-tool';
+    const category = getOptionLabel(
+      WIDGET_TOOL_CATEGORIES,
+      draft.widgetToolCategory.trim() || 'Kalkulator / Konverter Interaktif',
+      en
+    );
+    const keyword =
+      draft.widgetSeoKeyword.trim() ||
+      (en ? '[target SEO keyword]' : '[kata kunci SEO target]');
+    const audience =
+      draft.widgetTargetAudience.trim() ||
+      (en ? '[target readers]' : '[target pembaca]');
+    const inputs =
+      draft.widgetInputsSpec.trim() ||
+      (en ? '[list of user input fields]' : '[daftar kolom input pengguna]');
+    const formula =
+      draft.widgetFormulaSpec.trim() ||
+      (en ? '[calculation formula / logic]' : '[rumus / logika perhitungan]');
     const schema = draft.widgetSchemaType.trim() || 'UtilitiesApplication';
     const height = clampWidgetHeight(draft.widgetInitialHeight);
-    const lang = draft.widgetLanguage.trim() || 'Bahasa Indonesia';
+    const lang = draft.widgetLanguage.trim() || (en ? 'English' : 'Bahasa Indonesia');
+
+    if (en) {
+      const outputsEn: string[] = [];
+      if (draft.widgetOutputKpi) {
+        outputsEn.push('Primary KPI summary cards (live on input change, tabular-nums)');
+      }
+      if (draft.widgetOutputChartBar) {
+        outputsEn.push('Visual ratio / breakdown bar comparing result components');
+      }
+      if (draft.widgetOutputTable) {
+        outputsEn.push('Responsive breakdown / simulation table for mobile & desktop');
+      }
+      if (draft.widgetOutputCopyBtn) {
+        outputsEn.push('1-click Copy Result button');
+      }
+      if (draft.widgetOutputXlsxExport) {
+        outputsEn.push('Download Excel Template (.xlsx) button with live native Excel formulas');
+      }
+
+      const lines: string[] = [];
+      if (draft.widgetTargetMode === 'aistudio-button') {
+        lines.push(
+          'Instruction for AI Studio: Build a new interactive widget preset button in the Mind Log Note Editor following the Isolated Widget Block architecture (Option 1 / :::widget{...}) so it can be inserted from the "JS Tool Widget (PoC)" modal.'
+        );
+      } else if (draft.widgetTargetMode === 'markdown-block') {
+        lines.push(
+          'Instruction for AI: Write an isolated interactive widget block in :::widget{...} ... ::: format (Mind Log Option 1) along with its complete SEO article ready to copy-paste or import.'
+        );
+      } else {
+        lines.push(
+          'Instruction for AI Studio: Add a new interactive widget preset button inside the "JS Tool Widget (PoC)" modal of the Mind Log Editor together with a complete SEO + AdSense article template using the Isolated Widget Block architecture (Option 1 / :::widget{...}).'
+        );
+      }
+
+      lines.push('');
+      lines.push('1. TOOL & FORMULA SPECIFICATION:');
+      lines.push(`- Widget / Tool Title: ${toolName}`);
+      lines.push(`- Unique Block ID: ${cleanToolId}`);
+      lines.push(`- Tool Category: ${category}`);
+      lines.push(`- UI & Article Language: ${lang}`);
+      lines.push(`- Target SEO Keyword: ${keyword}`);
+      lines.push(`- Target Audience: ${audience}`);
+      lines.push(`- Schema.org (JSON-LD WebApplication): ${schema}`);
+      lines.push(`- Initial Container Height (Anti-CLS): ${height} px`);
+      lines.push(`- Required User Inputs: ${inputs}`);
+      lines.push(`- Mandatory Formula / Logic: ${formula}`);
+      lines.push(
+        `- Output Components Inside Widget: ${
+          outputsEn.length > 0 ? outputsEn.join('; ') : 'Clean real-time calculation summary'
+        }.`
+      );
+
+      lines.push('');
+      lines.push('2. ISOLATED WIDGET BLOCK ARCHITECTURE RULES (OPTION 1):');
+      lines.push(
+        `- Block Fence Format: Wrap HTML + <style> + <script> inside this exact fence (opening and closing ::: must each sit on their own line):\n  :::widget{id="${cleanToolId}" title="${toolName}" height="${height}" schema="${schema}"}\n  ...widget code...\n  :::`
+      );
+      lines.push(
+        '- Parser Safety: NEVER write a line containing only ":::" inside comments, JS strings, or CSS.'
+      );
+
+      if (draft.widgetRuleSandboxTheme) {
+        lines.push(
+          '- Sandbox Isolation & Theme Sync: Rendered inside <iframe sandbox="allow-scripts allow-downloads allow-forms"> without allow-same-origin. Do not access localStorage, sessionStorage, cookies, or parent DOM. Use host CSS variables (--ml-bg, --ml-surface, --ml-surface-alt, --ml-text, --ml-muted, --ml-border, --ml-accent) so light, dark, and all palettes stay consistent.'
+        );
+      }
+      if (draft.widgetRuleNoExternalCdn) {
+        lines.push(
+          '- Zero External CDN & Core Web Vitals: Write self-contained HTML, CSS, and Vanilla JS (no external <script src="https://..."> or external stylesheets) to keep LCP/INP fast.'
+        );
+      }
+      if (draft.widgetOutputXlsxExport && draft.widgetRulePureOoxmlXlsx) {
+        lines.push(
+          '- Pure OOXML Excel (.xlsx) Generator with Active Formulas: Build a genuine .xlsx archive in the browser using Store ZIP + CRC32 + OOXML XML ([Content_Types].xml, xl/workbook.xml, xl/styles.xml, xl/worksheets/sheet1.xml) with native <f>...</f> Excel formulas, number formats (#,##0), styled headers, and clean column widths. Never fake .xls with HTML tables.'
+        );
+      }
+
+      if (draft.widgetEnableVariableSliders) {
+        const sliderVars =
+          draft.widgetSliderVariablesSpec.trim() || deriveSliderVariablesHint(inputs, true);
+        lines.push('');
+        lines.push('2B. FORMULA VARIABLE SLIDERS & WHAT-IF SIMULATION PANEL:');
+        lines.push(
+          `- Two-Way Synced Variable Sliders (<input type="range"> <-> <input type="number">): Provide interactive sliders for key formula variables (${sliderVars}) with realistic min/max/step bounds. Every slider change must immediately update number inputs, KPI cards, ratio bars, and tables without layout shift (and vice versa).`
+        );
+        if (draft.widgetSliderImpactNarration) {
+          lines.push(
+            '- Live Impact Insight Box: Automatically compare current slider values against the baseline and explain in plain language what the shift means for the final decision (nominal & % delta, break-even shift, risk threshold).'
+          );
+        }
+        if (draft.widgetSliderScenarioPresets) {
+          lines.push(
+            '- Quick Scenario Preset Buttons: Include 3 one-click scenario buttons above the sliders (e.g., "Conservative", "Moderate / Baseline", "Optimistic") that move sliders to each perspective.'
+          );
+        }
+        if (draft.widgetSliderSensitivityMatrix) {
+          lines.push(
+            '- Mini Sensitivity Matrix: Include a compact comparison table showing outcomes when the primary driver shifts across steps (-20%, -10%, Current, +10%, +20%).'
+          );
+        }
+      }
+
+      if (
+        draft.widgetRuleSeoAdsenseGuard ||
+        draft.widgetIncludeSeoArticle ||
+        draft.widgetIncludeVisitorNeeds
+      ) {
+        lines.push('');
+        lines.push('3. SEO SERP, TOC, SCHEMA & ADSENSE SAFETY RULES:');
+        if (draft.widgetIncludeSeoArticle) {
+          lines.push(
+            draft.widgetIncludeVisitorNeeds
+              ? '- Write a complete accompanying article OUTSIDE the widget block (at least 500–800 informative words for AdSense & Helpful Content compliance) in order: (a) 1–2 search-intent intro paragraphs, (b) :::widget{...} block, (c) ## How to Use & Formula Breakdown, (d) Pure Markdown reference/comparison table, (e) "Who Needs This Information, Strategy, Formula, or Tool?" section, and (f) ## Frequently Asked Questions (FAQ).'
+              : '- Write a complete accompanying article OUTSIDE the widget block (at least 500–800 informative words for AdSense & Helpful Content compliance) in order: (a) 1–2 search-intent intro paragraphs, (b) :::widget{...} block, (c) ## How to Use & Formula Breakdown, (d) Pure Markdown reference/comparison table, and (e) ## Frequently Asked Questions (FAQ).'
+          );
+        }
+        if (draft.widgetIncludeVisitorNeeds) {
+          lines.push(
+            `- Visitor Profile & Needs Section (Outside Widget Block): Add a dedicated subsection answering "Who needs this information, strategy, formula, or tool?" mapping target reader segments (${audience}), concrete situations, pain points, and decision benefits.`
+          );
+        }
+        if (draft.widgetRuleSeoAdsenseGuard || draft.widgetIncludeSeoArticle) {
+          lines.push(
+            '- Do not put any H1 (# or <h1>) inside the article body because the article title already renders as the single H1.'
+          );
+          lines.push(
+            '- Keep all prose, formulas, Markdown tables, and FAQs outside :::widget{...} so meta descriptions, TOC, related notes, JSON-LD WebApplication, and Mid-Article ad/related injection never clip or break the widget.'
+          );
+          lines.push(
+            '- Maintain comfortable padding around action buttons (Calculate / Reset / Download .xlsx) to avoid layout shift (CLS) or accidental clicks near ad units.'
+          );
+        }
+      }
+
+      if (draft.widgetTargetMode !== 'markdown-block') {
+        lines.push('');
+        lines.push('4. EXPECTED OUTPUT FROM AI STUDIO:');
+        lines.push(
+          '- Add this new tool preset to the editor preset registry so it can be inserted with 1 click either as a standalone :::widget{...} block or full SEO article template.'
+        );
+        lines.push(
+          '- Preserve all existing PoC presets and verify clean TypeScript compile and lint.'
+        );
+      } else {
+        lines.push('');
+        lines.push('4. OUTPUT FORMAT:');
+        lines.push(
+          '- Return the complete Markdown output directly (ready to paste or save as .md for IMPORT) with no conversational filler.'
+        );
+      }
+
+      return lines.join('\n');
+    }
 
     const outputs: string[] = [];
     if (draft.widgetOutputKpi) {
@@ -2118,7 +2684,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
 
     if (draft.widgetEnableVariableSliders) {
       const sliderVars =
-        draft.widgetSliderVariablesSpec.trim() || deriveSliderVariablesHint(inputs);
+        draft.widgetSliderVariablesSpec.trim() || deriveSliderVariablesHint(inputs, false);
       lines.push('');
       lines.push('2B. PANEL SLIDER VARIABEL FORMULA & SIMULASI MULTI-SUDUT PANDANG (WHAT-IF):');
       lines.push(
@@ -2192,6 +2758,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
 
     return lines.join('\n');
   }, [
+    en,
     draft.widgetTargetMode,
     draft.widgetToolCategory,
     draft.widgetToolName,
@@ -2259,35 +2826,36 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
   };
 
   const handleResetWidgetTools = () => {
+    const localizedDefaults = getLocalizedDefaultDraft(en);
     setDraft((prev) => ({
       ...prev,
-      widgetTargetMode: DEFAULT_DRAFT.widgetTargetMode,
-      widgetToolCategory: DEFAULT_DRAFT.widgetToolCategory,
-      widgetToolName: DEFAULT_DRAFT.widgetToolName,
-      widgetToolId: DEFAULT_DRAFT.widgetToolId,
-      widgetSeoKeyword: DEFAULT_DRAFT.widgetSeoKeyword,
-      widgetTargetAudience: DEFAULT_DRAFT.widgetTargetAudience,
-      widgetInputsSpec: DEFAULT_DRAFT.widgetInputsSpec,
-      widgetFormulaSpec: DEFAULT_DRAFT.widgetFormulaSpec,
-      widgetOutputKpi: DEFAULT_DRAFT.widgetOutputKpi,
-      widgetOutputChartBar: DEFAULT_DRAFT.widgetOutputChartBar,
-      widgetOutputTable: DEFAULT_DRAFT.widgetOutputTable,
-      widgetOutputCopyBtn: DEFAULT_DRAFT.widgetOutputCopyBtn,
-      widgetOutputXlsxExport: DEFAULT_DRAFT.widgetOutputXlsxExport,
-      widgetSchemaType: DEFAULT_DRAFT.widgetSchemaType,
-      widgetInitialHeight: DEFAULT_DRAFT.widgetInitialHeight,
-      widgetLanguage: DEFAULT_DRAFT.widgetLanguage,
-      widgetIncludeSeoArticle: DEFAULT_DRAFT.widgetIncludeSeoArticle,
-      widgetIncludeVisitorNeeds: DEFAULT_DRAFT.widgetIncludeVisitorNeeds,
-      widgetRuleSandboxTheme: DEFAULT_DRAFT.widgetRuleSandboxTheme,
-      widgetRuleNoExternalCdn: DEFAULT_DRAFT.widgetRuleNoExternalCdn,
-      widgetRulePureOoxmlXlsx: DEFAULT_DRAFT.widgetRulePureOoxmlXlsx,
-      widgetRuleSeoAdsenseGuard: DEFAULT_DRAFT.widgetRuleSeoAdsenseGuard,
-      widgetEnableVariableSliders: DEFAULT_DRAFT.widgetEnableVariableSliders,
-      widgetSliderVariablesSpec: DEFAULT_DRAFT.widgetSliderVariablesSpec,
-      widgetSliderImpactNarration: DEFAULT_DRAFT.widgetSliderImpactNarration,
-      widgetSliderScenarioPresets: DEFAULT_DRAFT.widgetSliderScenarioPresets,
-      widgetSliderSensitivityMatrix: DEFAULT_DRAFT.widgetSliderSensitivityMatrix,
+      widgetTargetMode: localizedDefaults.widgetTargetMode,
+      widgetToolCategory: localizedDefaults.widgetToolCategory,
+      widgetToolName: localizedDefaults.widgetToolName,
+      widgetToolId: localizedDefaults.widgetToolId,
+      widgetSeoKeyword: localizedDefaults.widgetSeoKeyword,
+      widgetTargetAudience: localizedDefaults.widgetTargetAudience,
+      widgetInputsSpec: localizedDefaults.widgetInputsSpec,
+      widgetFormulaSpec: localizedDefaults.widgetFormulaSpec,
+      widgetOutputKpi: localizedDefaults.widgetOutputKpi,
+      widgetOutputChartBar: localizedDefaults.widgetOutputChartBar,
+      widgetOutputTable: localizedDefaults.widgetOutputTable,
+      widgetOutputCopyBtn: localizedDefaults.widgetOutputCopyBtn,
+      widgetOutputXlsxExport: localizedDefaults.widgetOutputXlsxExport,
+      widgetSchemaType: localizedDefaults.widgetSchemaType,
+      widgetInitialHeight: localizedDefaults.widgetInitialHeight,
+      widgetLanguage: localizedDefaults.widgetLanguage,
+      widgetIncludeSeoArticle: localizedDefaults.widgetIncludeSeoArticle,
+      widgetIncludeVisitorNeeds: localizedDefaults.widgetIncludeVisitorNeeds,
+      widgetRuleSandboxTheme: localizedDefaults.widgetRuleSandboxTheme,
+      widgetRuleNoExternalCdn: localizedDefaults.widgetRuleNoExternalCdn,
+      widgetRulePureOoxmlXlsx: localizedDefaults.widgetRulePureOoxmlXlsx,
+      widgetRuleSeoAdsenseGuard: localizedDefaults.widgetRuleSeoAdsenseGuard,
+      widgetEnableVariableSliders: localizedDefaults.widgetEnableVariableSliders,
+      widgetSliderVariablesSpec: localizedDefaults.widgetSliderVariablesSpec,
+      widgetSliderImpactNarration: localizedDefaults.widgetSliderImpactNarration,
+      widgetSliderScenarioPresets: localizedDefaults.widgetSliderScenarioPresets,
+      widgetSliderSensitivityMatrix: localizedDefaults.widgetSliderSensitivityMatrix,
     }));
     setCopyToast(null);
   };
@@ -2317,7 +2885,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
       widgetInitialHeight: idea.height,
       widgetLanguage: idea.language,
       widgetOutputXlsxExport: idea.xlsx,
-      widgetSliderVariablesSpec: deriveSliderVariablesHint(idea.inputs),
+      widgetSliderVariablesSpec: deriveSliderVariablesHint(idea.inputs, en),
     }));
   };
 
@@ -2329,7 +2897,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
       var_padahal: '',
       var_bahkan: '',
       var_tetapi: '',
-      var_bahasa: 'Bahasa Indonesia',
+      var_bahasa: en ? 'English' : 'Bahasa Indonesia',
     }));
     setCopyToast(null);
   };
@@ -2531,7 +3099,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'panduan-format-artikel-mindlog.md';
+    a.download = en ? 'mindlog-article-format-guide.md' : 'panduan-format-artikel-mindlog.md';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -2704,7 +3272,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   htmlFor="pb-var-akibat"
                   className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                 >
-                  <span>Akibat / Dampak dari</span>
+                  <span>{en ? 'Cause / Trigger' : 'Akibat / Dampak dari'}</span>
                   <code className="text-[10px] font-mono text-slate-400">var_akibat</code>
                 </label>
                 <textarea
@@ -2712,7 +3280,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   rows={2}
                   value={draft.var_akibat}
                   onChange={(e) => updateField('var_akibat', e.target.value)}
-                  placeholder="Fenomena atau pemicu utama (misal: penggunaan gadget tanpa batas waktu pada anak usia dini)"
+                  placeholder={
+                    en
+                      ? 'Core phenomenon or trigger (e.g., unlimited screen time among young children)'
+                      : 'Fenomena atau pemicu utama (misal: penggunaan gadget tanpa batas waktu pada anak usia dini)'
+                  }
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                 />
               </div>
@@ -2722,7 +3294,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   htmlFor="pb-var-maka"
                   className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                 >
-                  <span>Maka</span>
+                  <span>{en ? 'Therefore (Direct Effect)' : 'Maka'}</span>
                   <code className="text-[10px] font-mono text-slate-400">var_maka</code>
                 </label>
                 <textarea
@@ -2730,7 +3302,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   rows={2}
                   value={draft.var_maka}
                   onChange={(e) => updateField('var_maka', e.target.value)}
-                  placeholder="Dampak langsung yang terjadi (misal: fokus belajar menurun dan emosi mudah meledak saat layar dimatikan)"
+                  placeholder={
+                    en
+                      ? 'Immediate consequence (e.g., attention span drops and tantrums spike when the screen turns off)'
+                      : 'Dampak langsung yang terjadi (misal: fokus belajar menurun dan emosi mudah meledak saat layar dimatikan)'
+                  }
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                 />
               </div>
@@ -2740,7 +3316,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   htmlFor="pb-var-padahal"
                   className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                 >
-                  <span>Padahal</span>
+                  <span>{en ? 'Yet in Reality' : 'Padahal'}</span>
                   <code className="text-[10px] font-mono text-slate-400">var_padahal</code>
                 </label>
                 <textarea
@@ -2748,7 +3324,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   rows={2}
                   value={draft.var_padahal}
                   onChange={(e) => updateField('var_padahal', e.target.value)}
-                  placeholder="Fakta/kondisi umum atau ekspektasi yang bertolak belakang (misal: masa kecil adalah periode emas membangun koneksi saraf dan empati)"
+                  placeholder={
+                    en
+                      ? 'Contrasting truth or expectation (e.g., early childhood is a golden window for neural wiring and empathy)'
+                      : 'Fakta/kondisi umum atau ekspektasi yang bertolak belakang (misal: masa kecil adalah periode emas membangun koneksi saraf dan empati)'
+                  }
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                 />
               </div>
@@ -2758,7 +3338,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   htmlFor="pb-var-bahkan"
                   className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                 >
-                  <span>Bahkan</span>
+                  <span>{en ? 'Even Worse / Escalation' : 'Bahkan'}</span>
                   <code className="text-[10px] font-mono text-slate-400">var_bahkan</code>
                 </label>
                 <textarea
@@ -2766,7 +3346,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   rows={2}
                   value={draft.var_bahkan}
                   onChange={(e) => updateField('var_bahkan', e.target.value)}
-                  placeholder="Eskalasi atau kondisi ekstrem dari realitas tersebut (misal: obrolan hangat di meja makan keluarga pun tergantikan layar masing-masing)"
+                  placeholder={
+                    en
+                      ? 'Extreme reality or escalation (e.g., warm dinner-table conversations get replaced by individual screens)'
+                      : 'Eskalasi atau kondisi ekstrem dari realitas tersebut (misal: obrolan hangat di meja makan keluarga pun tergantikan layar masing-masing)'
+                  }
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                 />
               </div>
@@ -2776,7 +3360,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   htmlFor="pb-var-tetapi"
                   className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                 >
-                  <span>Tetapi</span>
+                  <span>{en ? 'However (Turning Point)' : 'Tetapi'}</span>
                   <code className="text-[10px] font-mono text-slate-400">var_tetapi</code>
                 </label>
                 <textarea
@@ -2784,7 +3368,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   rows={2}
                   value={draft.var_tetapi}
                   onChange={(e) => updateField('var_tetapi', e.target.value)}
-                  placeholder="Sudut pandang kontras, celah solusi, atau titik balik argumen (misal: teknologi tetap bermanfaat jika ada aturan screen time yang konsisten)"
+                  placeholder={
+                    en
+                      ? 'Nuanced turning point or practical resolution (e.g., technology still helps when paired with consistent screen boundaries)'
+                      : 'Sudut pandang kontras, celah solusi, atau titik balik argumen (misal: teknologi tetap bermanfaat jika ada aturan screen time yang konsisten)'
+                  }
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                 />
               </div>
@@ -2794,7 +3382,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   htmlFor="pb-var-bahasa"
                   className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                 >
-                  <span>Bahasa Output</span>
+                  <span>{en ? 'Output Language' : 'Bahasa Output'}</span>
                   <code className="text-[10px] font-mono text-slate-400">var_bahasa</code>
                 </label>
                 <input
@@ -2802,7 +3390,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   type="text"
                   value={draft.var_bahasa}
                   onChange={(e) => updateField('var_bahasa', e.target.value)}
-                  placeholder="Bahasa Indonesia"
+                  placeholder={en ? 'English' : 'Bahasa Indonesia'}
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                 />
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
@@ -2888,7 +3476,9 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   value={draft.var_proposaljudul}
                   onChange={(e) => updateField('var_proposaljudul', e.target.value)}
                   placeholder={
-                    '1. Judul Artikel Pertama\n2. Judul Artikel Kedua\n3. Judul Artikel Ketiga'
+                    en
+                      ? '1. First Article Title\n2. Second Article Title\n3. Third Article Title'
+                      : '1. Judul Artikel Pertama\n2. Judul Artikel Kedua\n3. Judul Artikel Ketiga'
                   }
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-amber-300/80 dark:border-amber-800/70 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
@@ -3005,8 +3595,17 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
                     <span>
-                      Mengacu pada file <code className="font-mono">.md</code> panduan format
-                      pengimpor artikel yang diunggah pengguna.
+                      {en ? (
+                        <>
+                          Follow the uploaded <code className="font-mono">.md</code> article importer
+                          formatting guide.
+                        </>
+                      ) : (
+                        <>
+                          Mengacu pada file <code className="font-mono">.md</code> panduan format
+                          pengimpor artikel yang diunggah pengguna.
+                        </>
+                      )}
                     </span>
                   </label>
 
@@ -3018,8 +3617,9 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
                     <span>
-                      Menerapkan kaidah On-Page SEO dan E-E-A-T (Experience, Expertise,
-                      Authoritativeness, Trustworthiness).
+                      {en
+                        ? 'Apply On-Page SEO and E-E-A-T principles (Experience, Expertise, Authoritativeness, Trustworthiness).'
+                        : 'Menerapkan kaidah On-Page SEO dan E-E-A-T (Experience, Expertise, Authoritativeness, Trustworthiness).'}
                     </span>
                   </label>
 
@@ -3030,7 +3630,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       onChange={(e) => updateField('ruleNoH1', e.target.checked)}
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
-                    <span>Tanpa tag H1 di dalam isi artikel.</span>
+                    <span>
+                      {en
+                        ? 'Do not include H1 tags inside article body.'
+                        : 'Tanpa tag H1 di dalam isi artikel.'}
+                    </span>
                   </label>
 
                   <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
@@ -3041,9 +3645,18 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
                     <span>
-                      Menggabungkan seluruh artikel hasil generasi ke dalam satu file{' '}
-                      <code className="font-mono">.md</code> tunggal yang siap diunduh untuk
-                      diimpor ke code pengimpor artikel.
+                      {en ? (
+                        <>
+                          Combine all generated articles into one downloadable{' '}
+                          <code className="font-mono">.md</code> file ready for the article importer.
+                        </>
+                      ) : (
+                        <>
+                          Menggabungkan seluruh artikel hasil generasi ke dalam satu file{' '}
+                          <code className="font-mono">.md</code> tunggal yang siap diunduh untuk
+                          diimpor ke code pengimpor artikel.
+                        </>
+                      )}
                     </span>
                   </label>
 
@@ -3057,10 +3670,22 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                         />
                         <span>
-                          <strong>Kedalaman SEO &amp; AdSense:</strong> Minimal kata narasi
-                          informatif (lolos filter Thin Content AdSense &amp; Helpful Content
-                          Google), 1–2 paragraf pengantar penjawab intensi pencarian, serta subjudul{' '}
-                          <code className="font-mono">## Pertanyaan Umum (FAQ)</code>.
+                          {en ? (
+                            <>
+                              <strong>SEO &amp; AdSense Depth:</strong> Minimum informative word
+                              count (passes AdSense Thin-Content &amp; Google Helpful Content checks),
+                              1–2 search-intent opening paragraphs, and an{' '}
+                              <code className="font-mono">## Frequently Asked Questions (FAQ)</code>{' '}
+                              section.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Kedalaman SEO &amp; AdSense:</strong> Minimal kata narasi
+                              informatif (lolos filter Thin Content AdSense &amp; Helpful Content
+                              Google), 1–2 paragraf pengantar penjawab intensi pencarian, serta
+                              subjudul <code className="font-mono">## Pertanyaan Umum (FAQ)</code>.
+                            </>
+                          )}
                         </span>
                       </label>
                       {draft.ruleHelpfulDepthFaq && (
@@ -3069,7 +3694,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                             htmlFor="pb-s2-min-words"
                             className="text-[11px] font-medium text-slate-600 dark:text-slate-400"
                           >
-                            Min. kata:
+                            {en ? 'Min. words:' : 'Min. kata:'}
                           </label>
                           <input
                             id="pb-s2-min-words"
@@ -3098,12 +3723,26 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                       />
                       <span>
-                        <strong>Paragraf Profil &amp; Kebutuhan Visitor:</strong> Sertakan bagian{' '}
-                        <em>
-                          &ldquo;Siapa sajakah visitor yang membutuhkan informasi, artikel,
-                          keterangan, strategi, rumus, atau alat/tools ini?&rdquo;
-                        </em>{' '}
-                        beserta situasi nyata dan manfaatnya.
+                        {en ? (
+                          <>
+                            <strong>Visitor Profile &amp; Needs Section:</strong> Include a
+                            subsection answering{' '}
+                            <em>
+                              &ldquo;Who needs this information, strategy, formula, or tool?&rdquo;
+                            </em>{' '}
+                            with concrete scenarios and benefits.
+                          </>
+                        ) : (
+                          <>
+                            <strong>Paragraf Profil &amp; Kebutuhan Visitor:</strong> Sertakan
+                            bagian{' '}
+                            <em>
+                              &ldquo;Siapa sajakah visitor yang membutuhkan informasi, artikel,
+                              keterangan, strategi, rumus, atau alat/tools ini?&rdquo;
+                            </em>{' '}
+                            beserta situasi nyata dan manfaatnya.
+                          </>
+                        )}
                       </span>
                     </label>
                   </div>
@@ -3186,7 +3825,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           htmlFor="pb-var-bidang"
                           className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                         >
-                          <span>Bidang Kolumnis</span>
+                          <span>{en ? 'Columnist Domain' : 'Bidang Kolumnis'}</span>
                           <code className="text-[10px] font-mono text-slate-400">var_bidang</code>
                         </label>
                         <input
@@ -3194,7 +3833,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           type="text"
                           value={draft.var_bidang}
                           onChange={(e) => updateField('var_bidang', e.target.value)}
-                          placeholder="Misal: pendidikan & strategi karier"
+                          placeholder={
+                            en
+                              ? 'e.g., education & career strategy'
+                              : 'Misal: pendidikan & strategi karier'
+                          }
                           className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                         />
                       </div>
@@ -3204,7 +3847,9 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           htmlFor="pb-var-bahasa-s2"
                           className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                         >
-                          <span>Bahasa (Sinkron Tahap 1)</span>
+                          <span>
+                            {en ? 'Language (Synced from Stage 1)' : 'Bahasa (Sinkron Tahap 1)'}
+                          </span>
                           <code className="text-[10px] font-mono text-slate-400">var_bahasa</code>
                         </label>
                         <input
@@ -3212,7 +3857,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           type="text"
                           value={draft.var_bahasa}
                           onChange={(e) => updateField('var_bahasa', e.target.value)}
-                          placeholder="Bahasa Indonesia"
+                          placeholder={en ? 'English' : 'Bahasa Indonesia'}
                           className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                         />
                       </div>
@@ -3222,7 +3867,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           htmlFor="pb-var-reader1"
                           className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                         >
-                          <span>Target Pembaca 1</span>
+                          <span>{en ? 'Target Reader 1' : 'Target Pembaca 1'}</span>
                           <code className="text-[10px] font-mono text-slate-400">
                             var_target_reader1
                           </code>
@@ -3232,7 +3877,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           type="text"
                           value={draft.var_target_reader1}
                           onChange={(e) => updateField('var_target_reader1', e.target.value)}
-                          placeholder="Misal: orang tua siswa"
+                          placeholder={en ? 'e.g., parents' : 'Misal: orang tua siswa'}
                           className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                         />
                       </div>
@@ -3242,7 +3887,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           htmlFor="pb-var-reader2"
                           className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                         >
-                          <span>Target Pembaca 2</span>
+                          <span>{en ? 'Target Reader 2' : 'Target Pembaca 2'}</span>
                           <code className="text-[10px] font-mono text-slate-400">
                             var_target_reader2
                           </code>
@@ -3252,7 +3897,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           type="text"
                           value={draft.var_target_reader2}
                           onChange={(e) => updateField('var_target_reader2', e.target.value)}
-                          placeholder="Misal: siswa SMP/SMA yang menimbang masa depan"
+                          placeholder={
+                            en
+                              ? 'e.g., high school students weighing career options'
+                              : 'Misal: siswa SMP/SMA yang menimbang masa depan'
+                          }
                           className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                         />
                       </div>
@@ -3263,7 +3912,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         htmlFor="pb-var-topic"
                         className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                       >
-                        <span>Topik Utama</span>
+                        <span>{en ? 'Core Topic' : 'Topik Utama'}</span>
                         <code className="text-[10px] font-mono text-slate-400">var_topic</code>
                       </label>
                       <input
@@ -3271,7 +3920,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         type="text"
                         value={draft.var_topic}
                         onChange={(e) => updateField('var_topic', e.target.value)}
-                        placeholder="Masukkan topik, misal: memilih SMA umum vs. SMK strategis di era AI"
+                        placeholder={
+                          en
+                            ? 'Enter topic, e.g.: general academic vs. specialized vocational tracks in the AI era'
+                            : 'Masukkan topik, misal: memilih SMA umum vs. SMK strategis di era AI'
+                        }
                         className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                       />
                     </div>
@@ -3282,7 +3935,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           htmlFor="pb-var-a"
                           className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                         >
-                          <span>Pilihan / Sisi A</span>
+                          <span>{en ? 'Option / Side A' : 'Pilihan / Sisi A'}</span>
                           <code className="text-[10px] font-mono text-slate-400">var_A</code>
                         </label>
                         <input
@@ -3290,7 +3943,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           type="text"
                           value={draft.var_A}
                           onChange={(e) => updateField('var_A', e.target.value)}
-                          placeholder="Misal: SMA umum"
+                          placeholder={en ? 'e.g., general academic track' : 'Misal: SMA umum'}
                           className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                         />
                       </div>
@@ -3300,7 +3953,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           htmlFor="pb-var-b"
                           className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                         >
-                          <span>Pilihan / Sisi B</span>
+                          <span>{en ? 'Option / Side B' : 'Pilihan / Sisi B'}</span>
                           <code className="text-[10px] font-mono text-slate-400">var_B</code>
                         </label>
                         <input
@@ -3308,7 +3961,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           type="text"
                           value={draft.var_B}
                           onChange={(e) => updateField('var_B', e.target.value)}
-                          placeholder="Misal: SMK strategis"
+                          placeholder={en ? 'e.g., specialized vocational track' : 'Misal: SMK strategis'}
                           className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                         />
                       </div>
@@ -3319,7 +3972,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         htmlFor="pb-var-segi-vital"
                         className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                       >
-                        <span>Jebakan &amp; Segi Vital yang Dibandingkan</span>
+                        <span>
+                          {en
+                            ? 'Hidden Traps & Vital Trade-Offs Compared'
+                            : 'Jebakan & Segi Vital yang Dibandingkan'}
+                        </span>
                         <code className="text-[10px] font-mono text-slate-400">
                           var_berbagai_segi_vital
                         </code>
@@ -3329,7 +3986,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         rows={2}
                         value={draft.var_berbagai_segi_vital}
                         onChange={(e) => updateField('var_berbagai_segi_vital', e.target.value)}
-                        placeholder="Misal: (dari sisi biaya, kesiapan kerja, fleksibilitas kuliah, hingga risiko keusangan keahlian)."
+                        placeholder={
+                          en
+                            ? 'e.g., (in terms of cost, job readiness, college flexibility, and skill obsolescence risk).'
+                            : 'Misal: (dari sisi biaya, kesiapan kerja, fleksibilitas kuliah, hingga risiko keusangan keahlian).'
+                        }
                         className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--ml-accent)]"
                       />
                     </div>
@@ -3347,18 +4008,37 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           />
                           <div className="space-y-1">
                             <span className="font-semibold block">
-                              Aturan Gaya &amp; Ritme (Anti-&ldquo;AI Cadence&rdquo;)
+                              {en
+                                ? 'Style & Rhythm Rules (Anti-"AI Cadence")'
+                                : 'Aturan Gaya & Ritme (Anti-"AI Cadence")'}
                             </span>
-                            <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                              <li>Target 900–1.100 kata dengan penjelasan konkret.</li>
-                              <li>Variasikan kalimat analitis panjang dan kalimat pendek lugas.</li>
-                              <li>
-                                Larang pembuka klise (&ldquo;Di era modern ini,&rdquo;, &ldquo;Tidak dapat dipungkiri,&rdquo;, &ldquo;Pada akhirnya,&rdquo;, dll.).
-                              </li>
-                              <li>
-                                Sisipkan 1–2 skenario sehari-hari konkret tanpa statistik palsu &amp; akui keterbatasan di lapangan.
-                              </li>
-                            </ul>
+                            {en ? (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>Target 900–1,100 words with concrete, grounded explanation.</li>
+                                <li>Alternate longer analytical sentences with crisp short ones.</li>
+                                <li>
+                                  Ban cliché openers (&ldquo;In today&rsquo;s modern era,&rdquo;,
+                                  &ldquo;Undeniably,&rdquo;, &ldquo;Ultimately,&rdquo;, etc.).
+                                </li>
+                                <li>
+                                  Include 1–2 realistic everyday scenarios without invented stats &amp;
+                                  admit real-world limits.
+                                </li>
+                              </ul>
+                            ) : (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>Target 900–1.100 kata dengan penjelasan konkret.</li>
+                                <li>Variasikan kalimat analitis panjang dan kalimat pendek lugas.</li>
+                                <li>
+                                  Larang pembuka klise (&ldquo;Di era modern ini,&rdquo;, &ldquo;Tidak
+                                  dapat dipungkiri,&rdquo;, &ldquo;Pada akhirnya,&rdquo;, dll.).
+                                </li>
+                                <li>
+                                  Sisipkan 1–2 skenario sehari-hari konkret tanpa statistik palsu &amp;
+                                  akui keterbatasan di lapangan.
+                                </li>
+                              </ul>
+                            )}
                           </div>
                         </label>
                       </div>
@@ -3375,13 +4055,27 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           />
                           <div className="space-y-1">
                             <span className="font-semibold block">
-                              Struktur Kolumnis (Pembuka, Subjudul ##, Penutup Praktis)
+                              {en
+                                ? 'Columnist Structure (Hook, ## Subheadings, Practical Close)'
+                                : 'Struktur Kolumnis (Pembuka, Subjudul ##, Penutup Praktis)'}
                             </span>
-                            <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                              <li>Pembuka yang langsung menyentuh ketegangan masalah.</li>
-                              <li>Subjudul (<code className="font-mono">##</code>) yang informatif dan spesifik.</li>
-                              <li>Penutup berupa kerangka keputusan praktis, bukan khotbah menggurui.</li>
-                            </ul>
+                            {en ? (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>An opening that touches the core tension right away.</li>
+                                <li>
+                                  Informative, specific subheadings (<code className="font-mono">##</code>).
+                                </li>
+                                <li>
+                                  A closing built as a practical decision framework, not preachy advice.
+                                </li>
+                              </ul>
+                            ) : (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>Pembuka yang langsung menyentuh ketegangan masalah.</li>
+                                <li>Subjudul (<code className="font-mono">##</code>) yang informatif dan spesifik.</li>
+                                <li>Penutup berupa kerangka keputusan praktis, bukan khotbah menggurui.</li>
+                              </ul>
+                            )}
                           </div>
                         </label>
                       </div>
@@ -3471,16 +4165,33 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           />
                           <div className="space-y-1">
                             <span className="font-semibold block">
-                              1. Pengalaman Nyata &amp; Konteks Lokal (First-Hand Experience)
+                              {en
+                                ? '1. First-Hand Experience & Local Context'
+                                : '1. Pengalaman Nyata & Konteks Lokal (First-Hand Experience)'}
                             </span>
-                            <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                              <li>
-                                Gunakan detail konkret &amp; situasi sehari-hari yang familier (keluarga, kerja, keseharian sekitar) alih-alih contoh generik abstrak.
-                              </li>
-                              <li>
-                                Akui keterbatasan atau <em>trade-off</em> (kapan sebuah cara berhasil, dan kapan cara yang sama justru gagal atau merepotkan).
-                              </li>
-                            </ul>
+                            {en ? (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>
+                                  Use tangible details and familiar everyday situations (family, work,
+                                  daily life) instead of abstract generic examples.
+                                </li>
+                                <li>
+                                  Acknowledge limits or <em>trade-offs</em> (when a method works, and
+                                  when the same method fails or backfires).
+                                </li>
+                              </ul>
+                            ) : (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>
+                                  Gunakan detail konkret &amp; situasi sehari-hari yang familier
+                                  (keluarga, kerja, keseharian sekitar) alih-alih contoh generik abstrak.
+                                </li>
+                                <li>
+                                  Akui keterbatasan atau <em>trade-off</em> (kapan sebuah cara
+                                  berhasil, dan kapan cara yang sama justru gagal atau merepotkan).
+                                </li>
+                              </ul>
+                            )}
                           </div>
                         </label>
                       </div>
@@ -3496,19 +4207,37 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           />
                           <div className="space-y-1">
                             <span className="font-semibold block">
-                              2. Pecah Pola &ldquo;AI Cadence&rdquo; (Ritme Kalimat &amp; Transisi)
+                              {en
+                                ? '2. Break "AI Cadence" (Sentence Rhythm & Transitions)'
+                                : '2. Pecah Pola "AI Cadence" (Ritme Kalimat & Transisi)'}
                             </span>
-                            <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                              <li>
-                                Campurkan kalimat pendek yang lugas dengan kalimat lebih panjang yang mengalir alami.
-                              </li>
-                              <li>
-                                Hindari penumpukan frasa klise/robotik di awal paragraf (&ldquo;Di era modern ini,&rdquo;, &ldquo;Pada akhirnya,&rdquo;, &ldquo;Selain itu,&rdquo;, &ldquo;Tidak dapat dipungkiri&rdquo;); biarkan lompatan ke inti poin terasa natural.
-                              </li>
-                              <li>
-                                Gunakan bahasa percakapan yang wajar dan membumi sesuai pembaca target.
-                              </li>
-                            </ul>
+                            {en ? (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>Mix crisp short sentences with natural longer flowing ones.</li>
+                                <li>
+                                  Avoid stacked cliché openers (&ldquo;In today&rsquo;s modern era,&rdquo;,
+                                  &ldquo;Ultimately,&rdquo;, &ldquo;Moreover,&rdquo;) so transitions feel organic.
+                                </li>
+                                <li>Use grounded conversational phrasing that fits the audience.</li>
+                              </ul>
+                            ) : (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>
+                                  Campurkan kalimat pendek yang lugas dengan kalimat lebih panjang yang
+                                  mengalir alami.
+                                </li>
+                                <li>
+                                  Hindari penumpukan frasa klise/robotik di awal paragraf (&ldquo;Di
+                                  era modern ini,&rdquo;, &ldquo;Pada akhirnya,&rdquo;, &ldquo;Selain
+                                  itu,&rdquo;, &ldquo;Tidak dapat dipungkiri&rdquo;); biarkan lompatan
+                                  ke inti poin terasa natural.
+                                </li>
+                                <li>
+                                  Gunakan bahasa percakapan yang wajar dan membumi sesuai pembaca
+                                  target.
+                                </li>
+                              </ul>
+                            )}
                           </div>
                         </label>
                       </div>
@@ -3524,16 +4253,34 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           />
                           <div className="space-y-1">
                             <span className="font-semibold block">
-                              3. Sudut Pandang &amp; Sikap yang Jelas (Voice &amp; Realitas Lapangan)
+                              {en
+                                ? '3. Clear Stance & Ground Reality (Editorial Voice)'
+                                : '3. Sudut Pandang & Sikap yang Jelas (Voice & Realitas Lapangan)'}
                             </span>
-                            <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                              <li>
-                                Ambil posisi atau keberpihakan argumen yang tegas dan beralasan (mana yang paling krusial), bukan sekadar merangkum pro-kontra secara datar.
-                              </li>
-                              <li>
-                                Pertentangkan teori ideal dengan realitas di lapangan (selaras dengan alur kontras Akibat–Maka–Padahal–Bahkan–Tetapi dari Tahap 1).
-                              </li>
-                            </ul>
+                            {en ? (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>
+                                  Take a reasoned stance on what matters most rather than writing a
+                                  flat pro-con list.
+                                </li>
+                                <li>
+                                  Contrast textbook theory with real-world friction aligned with your
+                                  Stage 1 tension flow.
+                                </li>
+                              </ul>
+                            ) : (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                <li>
+                                  Ambil posisi atau keberpihakan argumen yang tegas dan beralasan (mana
+                                  yang paling krusial), bukan sekadar merangkum pro-kontra secara
+                                  datar.
+                                </li>
+                                <li>
+                                  Pertentangkan teori ideal dengan realitas di lapangan (selaras dengan
+                                  alur kontras Akibat–Maka–Padahal–Bahkan–Tetapi dari Tahap 1).
+                                </li>
+                              </ul>
+                            )}
                           </div>
                         </label>
                       </div>
@@ -3549,10 +4296,14 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           />
                           <div className="space-y-0.5">
                             <span className="font-semibold block">
-                              Luput 1 huruf (typo kecil manusiawi)
+                              {en
+                                ? 'Subtle 1-Letter Slip (controlled human typo)'
+                                : 'Luput 1 huruf (typo kecil manusiawi)'}
                             </span>
                             <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                              Khusus pada kata umum di paragraf narasi (non-istilah teknis, non-merek) agar tidak mengganggu SEO maupun fakta.
+                              {en
+                                ? 'Only on common narrative words (never technical terms or brand names) so SEO and accuracy stay intact.'
+                                : 'Khusus pada kata umum di paragraf narasi (non-istilah teknis, non-merek) agar tidak mengganggu SEO maupun fakta.'}
                             </span>
                           </div>
                         </label>
@@ -3563,7 +4314,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                               htmlFor="pb-human-typo-max"
                               className="text-[11px] font-medium text-slate-600 dark:text-slate-300"
                             >
-                              Batas maksimal per artikel:
+                              {en ? 'Max per article:' : 'Batas maksimal per artikel:'}
                             </label>
                             <div className="inline-flex items-center gap-1">
                               <input
@@ -3581,7 +4332,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                                 className="w-16 px-2 py-1 text-xs font-mono text-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
                               />
                               <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                kali / artikel
+                                {en ? 'times / article' : 'kali / artikel'}
                               </span>
                             </div>
                             <div className="inline-flex items-center gap-1">
@@ -3610,10 +4361,14 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                       <div>
                         <strong className="font-semibold block">
-                          Pengaman Kualitas SEO &amp; E-E-A-T Aktif:
+                          {en
+                            ? 'SEO & E-E-A-T Quality Guardrail Active:'
+                            : 'Pengaman Kualitas SEO & E-E-A-T Aktif:'}
                         </strong>
                         <span>
-                          Heading (H2/H3), istilah teknis/kode, angka/data, URL/tautan, nama merek, dan kata kunci utama dikecualikan dari luput huruf agar artikel tetap kredibel dan aman di mesin pencari.
+                          {en
+                            ? 'Headings (H2/H3), technical/code terms, numbers/stats, URLs/links, brand names, and primary keywords are strictly excluded from typos to keep credibility and search rankings safe.'
+                            : 'Heading (H2/H3), istilah teknis/kode, angka/data, URL/tautan, nama merek, dan kata kunci utama dikecualikan dari luput huruf agar artikel tetap kredibel dan aman di mesin pencari.'}
                         </span>
                       </div>
                     </div>
@@ -4032,8 +4787,8 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                     >
                       {STAGE3_ACTION_PRIMARY_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
+                        <option key={opt.value} value={opt.value}>
+                          {en ? opt.labelEn : opt.labelId}
                         </option>
                       ))}
                     </select>
@@ -4070,19 +4825,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {STAGE3_TONE_OPTIONS.map((tone) => {
-                      const active = draft.stage3Tones.includes(tone);
+                      const active = draft.stage3Tones.includes(tone.value);
                       return (
                         <button
-                          key={tone}
+                          key={tone.value}
                           type="button"
-                          onClick={() => toggleStage3Tone(tone)}
+                          onClick={() => toggleStage3Tone(tone.value)}
                           className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors ${
                             active
                               ? 'ml-accent-bg border-transparent shadow-2xs'
                               : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-400'
                           }`}
                         >
-                          {tone}
+                          {en ? tone.labelEn : tone.labelId}
                         </button>
                       );
                     })}
@@ -4105,8 +4860,8 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                     >
                       {STAGE3_PERSONA_OPTIONS.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
+                        <option key={p.value} value={p.value}>
+                          {en ? p.labelEn : p.labelId}
                         </option>
                       ))}
                     </select>
@@ -4132,19 +4887,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     <div className="flex flex-wrap gap-1">
                       {STAGE3_QUICK_EXPERTISE.map((item) => {
                         const matched =
-                          draft.stage3Expertise.trim().toLowerCase() === item.toLowerCase();
+                          draft.stage3Expertise.trim().toLowerCase() === item.value.toLowerCase();
                         return (
                           <button
-                            key={item}
+                            key={item.value}
                             type="button"
-                            onClick={() => updateField('stage3Expertise', item)}
+                            onClick={() => updateField('stage3Expertise', item.value)}
                             className={`px-2 py-0.5 text-[10px] rounded border transition-colors ${
                               matched
                                 ? 'ml-accent-bg border-transparent'
                                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-400'
                             }`}
                           >
-                            {item}
+                            {en ? item.labelEn : item.labelId}
                           </button>
                         );
                       })}
@@ -4171,8 +4926,16 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                         />
                         <span>
-                          <strong>Point-point:</strong> untuk bagian yang lebih mudah dicerna
-                          dengan daftar poin.
+                          {en ? (
+                            <>
+                              <strong>Bullet Points:</strong> for sections easier to scan as lists.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Point-point:</strong> untuk bagian yang lebih mudah dicerna
+                              dengan daftar poin.
+                            </>
+                          )}
                         </span>
                       </label>
                       {draft.stage3AddBullets && (
@@ -4182,9 +4945,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           onChange={(e) => updateField('stage3BulletsStyle', e.target.value)}
                           className="w-full px-2.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
                         >
-                          <option value="point-point">point-point</option>
-                          <option value="daftar poin bernomor">daftar poin bernomor</option>
-                          <option value="checklist langkah praktis">checklist langkah praktis</option>
+                          {STAGE3_BULLET_STYLE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {en ? opt.labelEn : opt.labelId}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </div>
@@ -4199,8 +4964,17 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                         />
                         <span>
-                          <strong>Tabel:</strong> untuk perbandingan/data yang lebih mudah dicerna
-                          dengan tabel.
+                          {en ? (
+                            <>
+                              <strong>Table:</strong> for comparisons or structured data easier to
+                              read.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Tabel:</strong> untuk perbandingan/data yang lebih mudah dicerna
+                              dengan tabel.
+                            </>
+                          )}
                         </span>
                       </label>
                       {draft.stage3AddTable && (
@@ -4210,9 +4984,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           onChange={(e) => updateField('stage3TableStyle', e.target.value)}
                           className="w-full px-2.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
                         >
-                          <option value="tabel">tabel</option>
-                          <option value="tabel perbandingan">tabel perbandingan</option>
-                          <option value="tabel ringkasan praktis">tabel ringkasan praktis</option>
+                          {STAGE3_TABLE_STYLE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {en ? opt.labelEn : opt.labelId}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </div>
@@ -4227,8 +5003,16 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                         />
                         <span>
-                          <strong>Quotes / Highlight:</strong> untuk inti gagasan yang perlu mudah
-                          diingat pembaca.
+                          {en ? (
+                            <>
+                              <strong>Quotes / Highlights:</strong> for memorable core takeaways.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Quotes / Highlight:</strong> untuk inti gagasan yang perlu
+                              mudah diingat pembaca.
+                            </>
+                          )}
                         </span>
                       </label>
                       {draft.stage3AddQuotes && (
@@ -4238,11 +5022,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           onChange={(e) => updateField('stage3QuoteStyle', e.target.value)}
                           className="w-full px-2.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
                         >
-                          <option value="quotes/highlight">quotes/highlight</option>
-                          <option value="blockquote kutipan penting">
-                            blockquote kutipan penting
-                          </option>
-                          <option value="highlight poin kunci">highlight poin kunci</option>
+                          {STAGE3_QUOTE_STYLE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {en ? opt.labelEn : opt.labelId}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </div>
@@ -4257,8 +5041,17 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                         />
                         <span>
-                          <strong>Gambar:</strong> sisipkan gambar pendukung di bagian yang lebih
-                          mudah dipahami secara visual.
+                          {en ? (
+                            <>
+                              <strong>Images:</strong> suggest supporting visuals where a concept is
+                              clearer visually.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Gambar:</strong> sisipkan gambar pendukung di bagian yang lebih
+                              mudah dipahami secara visual.
+                            </>
+                          )}
                         </span>
                       </label>
                       {draft.stage3AddImage && (
@@ -4267,18 +5060,18 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                             <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
                               {en ? 'Size:' : 'Ukuran:'}
                             </span>
-                            {(['kecil', 'sedang', 'thumbnail'] as const).map((sz) => (
+                            {STAGE3_IMAGE_SIZE_OPTIONS.map((sz) => (
                               <button
-                                key={sz}
+                                key={sz.value}
                                 type="button"
-                                onClick={() => updateField('stage3ImageSize', sz)}
+                                onClick={() => updateField('stage3ImageSize', sz.value)}
                                 className={`px-2 py-0.5 text-[10px] font-medium rounded border transition-colors ${
-                                  draft.stage3ImageSize === sz
+                                  draft.stage3ImageSize === sz.value
                                     ? 'ml-accent-bg border-transparent'
                                     : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300'
                                 }`}
                               >
-                                {sz}
+                                {en ? sz.labelEn : sz.labelId}
                               </button>
                             ))}
                           </div>
@@ -4289,8 +5082,8 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                             className="w-full px-2.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
                           >
                             {STAGE3_IMAGE_SOURCE_OPTIONS.map((rule) => (
-                              <option key={rule} value={rule}>
-                                Gambar {rule}
+                              <option key={rule.value} value={rule.value}>
+                                {en ? `Images: ${rule.labelEn}` : `Gambar ${rule.labelId}`}
                               </option>
                             ))}
                           </select>
@@ -4369,9 +5162,18 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
                     <span>
-                      <strong>Perdalam argumen:</strong> Kembangkan bagian yang masih terlalu
-                      ringkas atau umum dengan alasan sebab-akibat yang lebih spesifik dan contoh
-                      situasi nyata yang masuk akal.
+                      {en ? (
+                        <>
+                          <strong>Deepen arguments:</strong> Expand overly brief or generic sections
+                          with clearer cause-and-effect reasoning and realistic scenarios.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Perdalam argumen:</strong> Kembangkan bagian yang masih terlalu
+                          ringkas atau umum dengan alasan sebab-akibat yang lebih spesifik dan contoh
+                          situasi nyata yang masuk akal.
+                        </>
+                      )}
                     </span>
                   </label>
 
@@ -4383,9 +5185,18 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
                     <span>
-                      <strong>Perbaiki ritme kalimat:</strong> Pecah kalimat yang terlalu panjang
-                      dan berbelit, serta gabungkan kalimat pendek yang terpotong-potong agar alurnya
-                      mengalir enak saat dibaca bersuara.
+                      {en ? (
+                        <>
+                          <strong>Improve sentence rhythm:</strong> Break up long convoluted sentences
+                          and smooth choppy fragments so the prose reads naturally aloud.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Perbaiki ritme kalimat:</strong> Pecah kalimat yang terlalu panjang
+                          dan berbelit, serta gabungkan kalimat pendek yang terpotong-potong agar
+                          alurnya mengalir enak saat dibaca bersuara.
+                        </>
+                      )}
                     </span>
                   </label>
 
@@ -4397,9 +5208,18 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
                     <span>
-                      <strong>Bersihkan pola AI:</strong> Hapus pengulangan ide yang tidak menambah
-                      nilai, kurangi kata sifat berlebihan, dan ganti frasa transisi yang kaku
-                      menjadi penghubung yang lebih wajar.
+                      {en ? (
+                        <>
+                          <strong>Clean AI patterns:</strong> Remove repetitive filler ideas, trim
+                          overused adjectives, and replace stiff transitions with natural phrasing.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Bersihkan pola AI:</strong> Hapus pengulangan ide yang tidak menambah
+                          nilai, kurangi kata sifat berlebihan, dan ganti frasa transisi yang kaku
+                          menjadi penghubung yang lebih wajar.
+                        </>
+                      )}
                     </span>
                   </label>
 
@@ -4411,8 +5231,17 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-[var(--ml-accent)] focus:ring-[var(--ml-accent)]"
                     />
                     <span>
-                      <strong>Pertahankan fakta &amp; makna:</strong> Jangan mengubah inti posisi
-                      argumen atau menambahkan klaim/angka yang tidak berdasar.
+                      {en ? (
+                        <>
+                          <strong>Preserve facts &amp; meaning:</strong> Keep the core argument intact
+                          and never invent unsupported claims or numbers.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Pertahankan fakta &amp; makna:</strong> Jangan mengubah inti posisi
+                          argumen atau menambahkan klaim/angka yang tidak berdasar.
+                        </>
+                      )}
                     </span>
                   </label>
                 </div>
@@ -4754,8 +5583,8 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   >
                     {WIDGET_TOOL_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
+                      <option key={cat.value} value={cat.value}>
+                        {en ? cat.labelEn : cat.labelId}
                       </option>
                     ))}
                   </select>
@@ -4773,7 +5602,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     type="text"
                     value={draft.widgetToolId}
                     onChange={(e) => updateField('widgetToolId', e.target.value)}
-                    placeholder="kalkulator-hpp-umkm"
+                    placeholder={en ? 'e.g. smb-cogs-margin-calc' : 'kalkulator-hpp-umkm'}
                     className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   />
                 </div>
@@ -4790,7 +5619,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     type="text"
                     value={draft.widgetSeoKeyword}
                     onChange={(e) => updateField('widgetSeoKeyword', e.target.value)}
-                    placeholder="cara menghitung hpp dan margin usaha"
+                    placeholder={
+                      en
+                        ? 'how to calculate cogs and profit margin'
+                        : 'cara menghitung hpp dan margin usaha'
+                    }
                     className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   />
                 </div>
@@ -4807,7 +5640,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     type="text"
                     value={draft.widgetTargetAudience}
                     onChange={(e) => updateField('widgetTargetAudience', e.target.value)}
-                    placeholder="pemilik UMKM, toko online, kuliner"
+                    placeholder={
+                      en
+                        ? 'small business owners, e-commerce sellers, food founders'
+                        : 'pemilik UMKM, toko online, kuliner'
+                    }
                     className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   />
                 </div>
@@ -4925,7 +5762,9 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         onChange={(e) => updateField('widgetOutputKpi', e.target.checked)}
                         className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                       />
-                      <span>Kartu KPI Utama (Real-Time)</span>
+                      <span>
+                        {en ? 'Primary KPI Cards (Real-Time)' : 'Kartu KPI Utama (Real-Time)'}
+                      </span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
@@ -4934,7 +5773,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         onChange={(e) => updateField('widgetOutputChartBar', e.target.checked)}
                         className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                       />
-                      <span>Bar Visual Rasio / Komposisi</span>
+                      <span>
+                        {en
+                          ? 'Visual Ratio / Breakdown Bar'
+                          : 'Bar Visual Rasio / Komposisi'}
+                      </span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
@@ -4943,7 +5786,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         onChange={(e) => updateField('widgetOutputTable', e.target.checked)}
                         className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                       />
-                      <span>Tabel Rincian / Simulasi Responsif</span>
+                      <span>
+                        {en
+                          ? 'Responsive Breakdown / Schedule Table'
+                          : 'Tabel Rincian / Simulasi Responsif'}
+                      </span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
@@ -4952,7 +5799,9 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         onChange={(e) => updateField('widgetOutputCopyBtn', e.target.checked)}
                         className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                       />
-                      <span>Tombol Salin Hasil (1 Klik)</span>
+                      <span>
+                        {en ? 'Copy Result Button (1-Click)' : 'Tombol Salin Hasil (1 Klik)'}
+                      </span>
                     </label>
                     <label className="sm:col-span-2 flex items-center gap-2 cursor-pointer select-none font-medium text-emerald-800 dark:text-emerald-300">
                       <input
@@ -4962,7 +5811,9 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                         className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                       />
                       <span>
-                        Tombol Download Template Excel (.xlsx) OOXML dengan Rumus Aktif
+                        {en
+                          ? 'Download Excel (.xlsx) Template Button with Active Formulas'
+                          : 'Tombol Download Template Excel (.xlsx) OOXML dengan Rumus Aktif'}
                       </span>
                     </label>
                   </div>
@@ -4994,7 +5845,7 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       onClick={() =>
                         updateField(
                           'widgetSliderVariablesSpec',
-                          deriveSliderVariablesHint(draft.widgetInputsSpec)
+                          deriveSliderVariablesHint(draft.widgetInputsSpec, en)
                         )
                       }
                       className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
@@ -5048,9 +5899,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                         />
                         <span>
-                          <strong>Kotak Arti Perubahan (Live Impact Insight):</strong> Jelaskan
-                          secara otomatis apa makna pergeseran slider terhadap hasil (selisih
-                          nominal/%, pergeseran BEP, dan ambang batas aman/risiko).
+                          {en ? (
+                            <>
+                              <strong>Live Impact Insight Box:</strong> Automatically explain what
+                              moving the sliders means for the outcome (nominal/% delta, break-even
+                              shift, and risk thresholds).
+                            </>
+                          ) : (
+                            <>
+                              <strong>Kotak Arti Perubahan (Live Impact Insight):</strong> Jelaskan
+                              secara otomatis apa makna pergeseran slider terhadap hasil (selisih
+                              nominal/%, pergeseran BEP, dan ambang batas aman/risiko).
+                            </>
+                          )}
                         </span>
                       </label>
 
@@ -5064,9 +5925,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                         />
                         <span>
-                          <strong>Tombol Sudut Pandang Skenario:</strong> Tambahkan 3 tombol cepat (
-                          <em>Konservatif</em>, <em>Moderat</em>, <em>Optimistis</em>) yang
-                          menggeser slider ke berbagai perspektif kemungkinan.
+                          {en ? (
+                            <>
+                              <strong>Scenario Perspective Buttons:</strong> Add 3 quick presets (
+                              <em>Conservative</em>, <em>Moderate</em>, <em>Optimistic</em>) that
+                              shift sliders across different possibilities.
+                            </>
+                          ) : (
+                            <>
+                              <strong>Tombol Sudut Pandang Skenario:</strong> Tambahkan 3 tombol
+                              cepat (<em>Konservatif</em>, <em>Moderat</em>, <em>Optimistis</em>)
+                              yang menggeser slider ke berbagai perspektif kemungkinan.
+                            </>
+                          )}
                         </span>
                       </label>
 
@@ -5080,9 +5951,18 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                           className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                         />
                         <span>
-                          <strong>Matriks Sensitivitas Mini:</strong> Tampilkan tabel perbandingan
-                          dampak jika variabel kunci naik/turun bertahap (-20%, -10%, Basis, +10%,
-                          +20%).
+                          {en ? (
+                            <>
+                              <strong>Mini Sensitivity Matrix:</strong> Show a comparison table when
+                              the primary driver changes (-20%, -10%, Base, +10%, +20%).
+                            </>
+                          ) : (
+                            <>
+                              <strong>Matriks Sensitivitas Mini:</strong> Tampilkan tabel perbandingan
+                              dampak jika variabel kunci naik/turun bertahap (-20%, -10%, Basis,
+                              +10%, +20%).
+                            </>
+                          )}
                         </span>
                       </label>
                     </div>
@@ -5109,9 +5989,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span>
-                    <strong>Isolasi Sandbox &amp; Sinkron Tema:</strong> Gunakan CSS variables host (
-                    <code>--ml-bg</code>, <code>--ml-surface</code>, <code>--ml-accent</code>)
-                    tanpa akses cookie/DOM induk.
+                    {en ? (
+                      <>
+                        <strong>Sandbox Isolation &amp; Theme Sync:</strong> Use host CSS variables (
+                        <code>--ml-bg</code>, <code>--ml-surface</code>, <code>--ml-accent</code>)
+                        without accessing parent DOM or cookies.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Isolasi Sandbox &amp; Sinkron Tema:</strong> Gunakan CSS variables
+                        host (<code>--ml-bg</code>, <code>--ml-surface</code>,{' '}
+                        <code>--ml-accent</code>) tanpa akses cookie/DOM induk.
+                      </>
+                    )}
                   </span>
                 </label>
 
@@ -5123,8 +6013,17 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span>
-                    <strong>Zero CDN Eksternal:</strong> Vanilla HTML/CSS/JS murni agar Core Web
-                    Vitals (LCP/INP) tetap cepat.
+                    {en ? (
+                      <>
+                        <strong>Zero External CDN:</strong> Pure self-contained HTML/CSS/JS to keep
+                        Core Web Vitals (LCP/INP) fast.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Zero CDN Eksternal:</strong> Vanilla HTML/CSS/JS murni agar Core Web
+                        Vitals (LCP/INP) tetap cepat.
+                      </>
+                    )}
                   </span>
                 </label>
 
@@ -5137,8 +6036,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                       className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                     />
                     <span>
-                      <strong>OOXML `.xlsx` Asli (Rumus Excel Aktif):</strong> Bangun ZIP+XML native
-                      dengan tag rumus <code>&lt;f&gt;</code> agar bebas warning file korup di Excel.
+                      {en ? (
+                        <>
+                          <strong>Native OOXML `.xlsx` (Active Formulas):</strong> Build real
+                          ZIP+XML with native <code>&lt;f&gt;</code> tags so Excel never flags
+                          format warnings.
+                        </>
+                      ) : (
+                        <>
+                          <strong>OOXML `.xlsx` Asli (Rumus Excel Aktif):</strong> Bangun ZIP+XML
+                          native dengan tag rumus <code>&lt;f&gt;</code> agar bebas warning file
+                          korup di Excel.
+                        </>
+                      )}
                     </span>
                   </label>
                 )}
@@ -5151,8 +6061,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span>
-                    <strong>Paket Artikel SEO Lengkap (500–800+ Kata):</strong> Sertakan pengantar,
-                    cara pakai, rumus manual, tabel referensi Markdown, dan FAQ di luar blok widget.
+                    {en ? (
+                      <>
+                        <strong>Complete SEO Article Bundle (500–800+ Words):</strong> Include
+                        intro, usage guide, manual formulas, Markdown reference table, and FAQ
+                        outside the widget block.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Paket Artikel SEO Lengkap (500–800+ Kata):</strong> Sertakan
+                        pengantar, cara pakai, rumus manual, tabel referensi Markdown, dan FAQ di
+                        luar blok widget.
+                      </>
+                    )}
                   </span>
                 </label>
 
@@ -5164,13 +6085,25 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span>
-                    <strong>Paragraf Profil &amp; Kebutuhan Visitor:</strong> Sertakan bagian
-                    khusus{' '}
-                    <em>
-                      &ldquo;Siapa sajakah visitor yang membutuhkan informasi, artikel, keterangan,
-                      strategi, rumus, atau alat/tools ini?&rdquo;
-                    </em>{' '}
-                    di luar blok widget.
+                    {en ? (
+                      <>
+                        <strong>Visitor Profile &amp; Needs Section:</strong> Include a dedicated{' '}
+                        <em>
+                          &ldquo;Who needs this information, strategy, formula, or tool?&rdquo;
+                        </em>{' '}
+                        section outside the widget block.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Paragraf Profil &amp; Kebutuhan Visitor:</strong> Sertakan bagian
+                        khusus{' '}
+                        <em>
+                          &ldquo;Siapa sajakah visitor yang membutuhkan informasi, artikel,
+                          keterangan, strategi, rumus, atau alat/tools ini?&rdquo;
+                        </em>{' '}
+                        di luar blok widget.
+                      </>
+                    )}
                   </span>
                 </label>
 
@@ -5182,9 +6115,19 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span>
-                    <strong>Perlindungan Meta, TOC &amp; AdSense:</strong> Tanpa H1 di isi artikel,
-                    teks narasi di luar <code>:::widget</code> agar TOC, JSON-LD, dan iklan
-                    Mid-Article tetap rapi.
+                    {en ? (
+                      <>
+                        <strong>Meta, TOC &amp; AdSense Protection:</strong> Keep H1 out of article
+                        body and prose outside <code>:::widget</code> so TOC, JSON-LD, and
+                        Mid-Article ads stay clean.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Perlindungan Meta, TOC &amp; AdSense:</strong> Tanpa H1 di isi
+                        artikel, teks narasi di luar <code>:::widget</code> agar TOC, JSON-LD, dan
+                        iklan Mid-Article tetap rapi.
+                      </>
+                    )}
                   </span>
                 </label>
               </div>

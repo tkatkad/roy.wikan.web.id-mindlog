@@ -94,7 +94,9 @@ export function ShopeeRotatorPanel({
     rotator.excludedTags.join(', ')
   );
   const [previewItemId, setPreviewItemId] = useState<string>('');
-  const [previewSlug, setPreviewSlug] = useState<string>('panduan-memilih-peralatan-kerja');
+  const [previewSlug, setPreviewSlug] = useState<string>(() =>
+    en ? 'how-to-choose-workspace-gear' : 'panduan-memilih-peralatan-kerja'
+  );
   const [simNoteSlug, setSimNoteSlug] = useState<string>('');
   const [copiedPipe, setCopiedPipe] = useState(false);
 
@@ -341,7 +343,7 @@ export function ShopeeRotatorPanel({
         productUrl: previewItem.productUrl,
         affiliateId: rotator.affiliateId || '14354840000',
         redirHost: rotator.redirHost,
-        slug: previewSlug || 'contoh-artikel',
+        slug: previewSlug || (en ? 'sample-article' : 'contoh-artikel'),
         placement: rotator.placement === 'mid' ? 'mid' : 'bottom',
         subIdPrefix: subIdPrefixInput || rotator.subIdPrefix,
         siteBaseUrl: config.site.baseUrl,
@@ -495,7 +497,7 @@ export function ShopeeRotatorPanel({
                 updateRotator({ affiliateId: sanitizeShopeeAffiliateId(e.target.value) })
               }
               onBlur={() => updateRotator({}, true)}
-              placeholder="Contoh: 14354840000"
+              placeholder={en ? 'Example: 14354840000' : 'Contoh: 14354840000'}
               className="w-full px-3 py-2 text-xs font-mono font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
             />
           </div>
@@ -820,7 +822,7 @@ export function ShopeeRotatorPanel({
               type="text"
               value={previewSlug}
               onChange={(e) => setPreviewSlug(e.target.value)}
-              placeholder="slug-artikel"
+              placeholder={en ? 'article-slug' : 'slug-artikel'}
               aria-label={en ? 'Sample article slug for sub_id' : 'Contoh slug artikel untuk sub_id'}
               className="px-2.5 py-1 text-[11px] font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-44"
             />
@@ -833,7 +835,7 @@ export function ShopeeRotatorPanel({
             ...rotator,
             affiliateId: rotator.affiliateId || '14354840000',
           }}
-          noteSlug={previewSlug || 'contoh-artikel'}
+          noteSlug={previewSlug || (en ? 'sample-article' : 'contoh-artikel')}
           placement={rotator.placement === 'mid' ? 'mid' : 'bottom'}
           language={config.site.language}
           previewMode
@@ -1097,7 +1099,9 @@ export function ShopeeRotatorPanel({
                                 {row.diag?.mode === 'fallback-global'
                                   ? ' (Fallback)'
                                   : row.diag?.mode === 'fallback-all'
-                                  ? ' (Semua Produk)'
+                                  ? en
+                                    ? ' (All Products)'
+                                    : ' (Semua Produk)'
                                   : ''}
                               </span>
                             )}
@@ -1221,7 +1225,7 @@ export function ShopeeRotatorPanel({
             <ul className="max-h-32 overflow-y-auto space-y-1 text-[11px] text-red-700 dark:text-red-300 font-mono">
               {activeProblemList.map((prob, pIdx) => (
                 <li key={`${prob.line}-${pIdx}`}>
-                  Baris {prob.line}: {prob.reason} — <span className="opacity-75">{prob.raw}</span>
+                  {en ? 'Line' : 'Baris'} {prob.line}: {prob.reason} — <span className="opacity-75">{prob.raw}</span>
                 </li>
               ))}
             </ul>

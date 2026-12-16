@@ -11,56 +11,108 @@ mind-log/
 ├── .github/
 │   └── workflows/
 │       └── deploy.yml              # GitHub Actions otomatis build & deploy ke GitHub Pages
+├── functions/
+│   └── [[path]].js                 # Cloudflare Pages Edge Function: Catch-All SSR meta OG/JSON-LD, komentar SSR, proxy gambar, & custom snippets
 ├── public/
 │   ├── 404.html                    # Fallback SPA routing khusus GitHub Pages
 │   ├── ads.txt                     # Template deklarasi Authorized Digital Sellers Google AdSense
-│   ├── config.js                   # File konfigurasi pusat (atau bootstrap minimal 6 baris untuk Mode B D1)
+│   ├── config.js                   # File konfigurasi pusat (atau bootstrap minimal untuk Mode B D1)
+│   ├── favicon.ico                 # Ikon favicon default situs
 │   ├── robots.txt                  # Aturan crawler Googlebot/Bingbot
 │   └── sitemap.xml                 # Peta situs awal (beranda, 5 halaman legal, dan catatan publik)
 ├── scripts/
 │   └── generate-seo.mjs            # Generator sitemap.xml & robots.txt saat build dari folder content/notes
 ├── src/
 │   ├── components/
-│   │   ├── AdminDashboard.tsx      # Editor Room: daftar catatan, editor, statistik, AdSense & Legal, pemilih palet & config
-│   │   ├── AdminLoginModal.tsx     # Gerbang autentikasi Editor Room (GitHub PAT / D1 Secret / Passphrase SHA-256)
-│   │   ├── AdSenseComplianceTab.tsx # Audit kesiapan AdSense riil, formulir identitas legal/Publisher ID, & generator ads.txt
-│   │   ├── CookieConsentBanner.tsx # Banner pemberitahuan cookie privasi (persetujuan disimpan di localStorage)
-│   │   ├── GuideView.tsx           # Halaman ringkasan arsitektur & demo gembok di dalam aplikasi
-│   │   ├── LegalPagesView.tsx      # 5 halaman wajib AdSense: Tentang, Kebijakan Privasi, Syarat & Ketentuan, Disclaimer, Kontak
-│   │   ├── LockedBlockCard.tsx     # Kartu interaktif pembuka blok terenkripsi (dekripsi lokal di memori)
-│   │   ├── Navbar.tsx              # Header 3-zona responsif (Desktop & Mobile)
-│   │   ├── NoteDetailView.tsx      # Halaman baca catatan, segmen publik + gembok, Prev/Next & Related by Tags
-│   │   ├── NoteEditor.tsx          # GUI editorial: Smart Paste WA/AI, upload WebP, & tombol kunci gembok
-│   │   ├── NoteListView.tsx        # Beranda publik bersih: pencarian instan (judul/ringkasan/#tag), pengurutan, daftar judul+ringkasan, & paginasi
-│   │   ├── SeoInspectorView.tsx    # Halaman inspeksi JSON-LD aktif & pengunduh sitemap.xml/robots.txt
-│   │   ├── ShareBar.tsx            # Panel ikon bagikan halaman ke WhatsApp, Telegram, X, Instagram, dan Facebook
-│   │   └── TagArchiveView.tsx      # Direktori pengelompokan catatan berdasarkan tag
+│   │   ├── AdSenseComplianceTab.tsx # Menu 7: Audit prasyarat AdSense, legal, slot manual, Hero Promo & AdBox, & generator ads.txt
+│   │   ├── AdSenseSlot.tsx          # Komponen perender unit iklan Google AdSense di artikel & Hero AdBox
+│   │   ├── AdminDashboard.tsx       # Editor Room: Daftar Catatan (search/filter/Cek H1), Editor, Statistik+Arsip, & Tampilan/Config (Beginner & 12 menu Advanced)
+│   │   ├── AdminFloatingMenu.tsx    # 5 Menu Induk Editor Room responsif dengan bilah mengambang auto-hide & adaptasi warna palet
+│   │   ├── AdminLoginModal.tsx      # Gerbang autentikasi Editor Room (GitHub PAT / D1 Secret / Passphrase PBKDF2)
+│   │   ├── ArticleCommentsSection.tsx # Kolom komentar pembaca (plain-text, balasan admin, Turnstile lazy-load)
+│   │   ├── ArticleTocCard.tsx       # Kartu Daftar Isi (TOC) artikel otomatis (sidebar kiri/kanan atau horizontal)
+│   │   ├── BannerRotatorCustomizer.tsx # Studio konfigurasi 10 slot Banner Rotator
+│   │   ├── BannerRotatorDisplay.tsx # Komponen penampil rotasi banner pengunjung publik
+│   │   ├── BrandLogo.tsx            # Komponen logo header CSS/tipografi murni (9 gaya logo & 6 layout slogan)
+│   │   ├── CommentsAdminTab.tsx     # Menu induk Komentar: Antrean Moderasi, balas/pin/bekukan komentar, & Aturan SEO/Turnstile
+│   │   ├── CookieConsentBanner.tsx  # Banner pemberitahuan cookie privasi (persetujuan disimpan di localStorage)
+│   │   ├── CustomSnippetsTab.tsx    # Menu 8: Pengelola Custom Script (<head> & <body>) dengan preset aman
+│   │   ├── GuideView.tsx            # Halaman ringkasan arsitektur & demo gembok di dalam aplikasi
+│   │   ├── HeroArticleAdBox.tsx     # Kotak promo/iklan khusus di area hero baca artikel (10 slot custom / AdSense / rotasi)
+│   │   ├── HeroCustomizer.tsx       # Studio kustomisasi Hero Beranda (40+ gaya, rotasi per jam, cover, & Auto-Headline Quote)
+│   │   ├── HeroExtraThemes.tsx      # Dekorator & tema visual tipografi hero tambahan
+│   │   ├── HeroHeadingTag.tsx       # Renderer heading hero beranda sesuai gaya tipografi aktif
+│   │   ├── HeroSection.tsx          # Seksi Hero beranda publik lengkap dengan efek visual & CTA/cover
+│   │   ├── ImageLightbox.tsx        # Penampil pratinjau gambar layar penuh (lightbox)
+│   │   ├── InlineRelatedNotesBox.tsx # Kartu rekomendasi artikel terkait di dalam alur baca
+│   │   ├── InteractiveWidgetCard.tsx # Perender blok :::widget{...}::: (kalkulator/konverter/tabel interaktif + ekspor .xlsx OOXML)
+│   │   ├── LegalPagesView.tsx       # 5 halaman wajib AdSense: Tentang, Kebijakan Privasi, Syarat & Ketentuan, Disclaimer, Kontak
+│   │   ├── LockedBlockCard.tsx      # Kartu interaktif pembuka blok terenkripsi (dekripsi lokal di memori)
+│   │   ├── LogoCustomizer.tsx       # Studio Gaya Logo, Slogan, & Font (9 gaya, 6 layout slogan, 8 font, 3 mode wordmark)
+│   │   ├── Navbar.tsx               # Header navigasi responsif & menu hamburger adaptif palet
+│   │   ├── NoteDetailView.tsx       # Halaman baca artikel: TOC, widget, iklan manual, Hero AdBox, Shopee card, ShareBar, & komentar
+│   │   ├── NoteEditor.tsx           # GUI editorial: Smart Paste WA/AI, upload WebP, kunci gembok, batch import, & Prompt Builder
+│   │   ├── NoteImportPanel.tsx      # Panel impor catatan Markdown / massal
+│   │   ├── NoteListView.tsx         # Beranda publik: pencarian instan, paginasi, kartu catatan, & sampul beranda
+│   │   ├── PromptBuilderPanel.tsx   # Generator prompt AI terstruktur dwibahasa (id-ID / en-US) untuk artikel & :::widget:::
+│   │   ├── SeoInspectorView.tsx     # Halaman inspeksi JSON-LD aktif & pengunduh sitemap.xml/robots.txt
+│   │   ├── ShareBar.tsx             # Panel ikon bagikan halaman (WhatsApp, Telegram, X, Instagram, Facebook)
+│   │   ├── ShopeeAffiliateCard.tsx  # Kartu produk afiliasi Shopee responsif di dalam artikel
+│   │   ├── ShopeeBookmarkletBuilder.tsx # Generator bookmarklet pengambil data produk Shopee
+│   │   ├── ShopeeRotatorPanel.tsx   # Pengelola slot & rotasi produk Shopee Affiliate (Menu 9)
+│   │   └── TagArchiveView.tsx       # Direktori Hub Topik & arsip catatan berdasarkan tag
 │   ├── lib/
 │   │   ├── storage/
-│   │   │   └── adapter.ts          # Abstraksi StorageAdapter (Local Preview, GitHub Contents API, Cloudflare D1)
-│   │   ├── adsense.ts              # Validasi Publisher ID, generator ads.txt, injeksi script publik, & audit prasyarat AdSense
-│   │   ├── config.ts               # Pembaca window.DEVLOG_CONFIG + override lokal, default legal otomatis, & deteksi baseUrl
-│   │   ├── crypto.ts               # Engine kriptografi Web Crypto API (PBKDF2 + AES-GCM 256-bit & hash passphrase Editor Room)
-│   │   ├── i18n.ts                 # Helper dwibahasa (id-ID default / en-US), kode hreflang, og:locale, & penukar boilerplate aman
-│   │   ├── imageCompressor.ts      # Kompresor gambar sisi klien menggunakan Canvas API ke format WebP
-│   │   ├── markdown.ts             # Parser YAML frontmatter, splitter blok :::locked, & sanitasi DOMPurify
-│   │   ├── palettes.ts             # Definisi 13 palet warna adaptif & helper penerapan tema ke DOM
-│   │   ├── seedNotes.ts            # 6 catatan contoh awal dengan blok terenkripsi AES-GCM asli
-│   │   ├── seo.ts                  # Mesin Auto-SEO (<html lang>, hreflang, og:locale, Canonical, & JSON-LD inLanguage)
-│   │   └── smartPaste.ts           # Konverter otomatis teks WhatsApp & output LLM (Gemini/ChatGPT/Grok)
+│   │   │   └── adapter.ts           # Abstraksi StorageAdapter (Local Preview, GitHub Contents API, Cloudflare D1)
+│   │   ├── adsense.ts               # Validasi Publisher ID, Hero Promo/AdBox, generator ads.txt, & audit prasyarat AdSense
+│   │   ├── articleVisibility.ts     # Aturan tampilan fitur per artikel & per tag (TOC, iklan, komentar, widget, dll.)
+│   │   ├── bannerRotator.ts         # Normalisasi & pemilihan rotasi 10 slot Banner Rotator
+│   │   ├── config.ts                # Pembaca window.DEVLOG_CONFIG + override lokal, normalisasi konfigurasi, & baseUrl
+│   │   ├── crypto.ts                # Engine kriptografi Web Crypto API (PBKDF2 + AES-GCM 256-bit & hash passphrase Editor Room)
+│   │   ├── customSnippets.ts        # Validasi, sanitasi & injeksi aman Custom Script (<head> / <body>)
+│   │   ├── faviconGenerator.ts      # Generator ikon favicon multi-ukuran & paket .ico di browser
+│   │   ├── frontpageCoverManager.ts # Pengelola preset & gambar sampul beranda
+│   │   ├── heroAutoHeadline.ts      # Generator kalimat quote & subjudul otomatis hero beranda dwibahasa
+│   │   ├── heroCoverGenerator.ts    # Generator sampul visual & kanvas poster untuk hero/OG
+│   │   ├── heroThemes.ts            # Definisi 40+ gaya tipografi Hero & skema warna Menu Induk Editor Room
+│   │   ├── i18n.ts                  # Helper dwibahasa lengkap (id-ID default / en-US), hreflang, og:locale, & boilerplate aman
+│   │   ├── imageCompressor.ts       # Kompresor gambar sisi klien menggunakan Canvas API ke format WebP
+│   │   ├── logoThemes.ts            # Definisi font logo, layout slogan, font slogan, & mode warna wordmark
+│   │   ├── markdown.ts              # Parser YAML frontmatter, blok :::locked & :::widget, TOC extractor, & DOMPurify
+│   │   ├── noteImporter.ts          # Parser impor berkas catatan Markdown/teks ke format Mind Log
+│   │   ├── palettes.ts              # Definisi 20 palet warna adaptif & helper penerapan tema ke DOM
+│   │   ├── readingTypography.ts     # 4 preset ukuran & jarak tipografi baca artikel (Pelajar, Mahasiswa, Dewasa, Manula)
+│   │   ├── relatedNotes.ts          # Pencocokan artikel terkait berbasis tag & relevansi
+│   │   ├── seedNotes.ts             # Catatan contoh awal dengan blok terenkripsi AES-GCM asli
+│   │   ├── seo.ts                   # Mesin Auto-SEO (<html lang>, clean URLs, hreflang, og:locale, Canonical, & JSON-LD)
+│   │   ├── shopeeAffiliate.ts       # Parser, normalisasi, & rotasi kartu Shopee Affiliate
+│   │   ├── smartPaste.ts            # Konverter otomatis teks WhatsApp & output LLM (Gemini/ChatGPT/Grok)
+│   │   ├── socialSeoCopy.ts         # Builder teks ringkasan OG & sosial media otomatis beranda/artikel
+│   │   ├── statsAggregates.ts       # Agregasi metrik pengunjung manusia vs crawler bot & data arsip harian
+│   │   ├── textStats.ts             # Penghitung kata publik, kata bersih, & statistik teks editorial
+│   │   ├── useHourlyHeroStyle.ts    # Hook rotasi gaya Hero otomatis setiap jam (rotate-hourly)
+│   │   ├── widgetPocPresets.ts      # Preset & template blok :::widget{...}::: siap pakai
+│   │   └── workerSync.ts            # Utilitas sinkronisasi & diagnostik versi Cloudflare Worker
 │   ├── types/
-│   │   └── note.ts                 # Definisi tipe TypeScript (Note, AdSenseConfig, ThemePaletteId, DevLogConfig, dll.)
-│   ├── App.tsx                     # Router SPA, orkestrasi state, Auto-SEO, AdSense head injector, & Cookie Banner
-│   ├── index.css                   # Konfigurasi Tailwind CSS v4, CSS variables 13 palet warna, & tipografi Markdown
-│   └── main.tsx                    # Entry point React
-├── index.html                      # Kerangka HTML utama, Google Fonts, pemuat public/config.js, & anti-FOUC tema/palet
-├── metadata.json                   # Metadata identitas aplikasi
-├── package.json                    # Daftar dependensi (marked, dompurify, lucide-react, React, Vite, Tailwind)
-├── schema.sql                      # Skema 5 tabel SQLite Cloudflare D1 (notes, images, page_views, auth_rate_limits, site_config)
-├── worker.js                       # Cloudflare Worker API lengkap (CRUD, config live D1, anti-brute-force, anti-flood, sitemap, ads.txt)
-├── vite.config.ts                  # Konfigurasi bundler Vite (relative base './' agar kompatibel GitHub Pages)
-├── doku.md                         # Dokumentasi teknis & changelog (file ini)
-└── doku.install.md                 # Panduan instalasi & deploy ramah pemula (langkah demi langkah)
+│   │   └── note.ts                  # Definisi tipe TypeScript lengkap (Note, AdSenseConfig, CommentsConfig, WidgetBlock, dll.)
+│   ├── App.tsx                      # Router SPA (clean URLs + query fallback), Auto-SEO, AdSense & Custom Snippets injector
+│   ├── index.css                    # Konfigurasi Tailwind CSS v4, CSS variables 20 palet warna, & tipografi Markdown
+│   └── main.tsx                     # Entry point React
+├── index.html                       # Kerangka HTML utama, Google Fonts, pemuat public/config.js, & anti-FOUC tema/palet
+├── metadata.json                    # Metadata identitas aplikasi
+├── package.json                     # Daftar dependensi (marked, dompurify, @google/genai, motion, lucide-react, Express, React, Vite, Tailwind)
+├── schema.sql                       # Skema 7 tabel SQLite Cloudflare D1 (notes, images, page_views, page_views_daily_archive, auth_rate_limits, site_config, comments)
+├── worker.js                        # Cloudflare Worker API lengkap (CRUD, site_config, stats/archive, comments + Turnstile, rate limit, sitemap, ads.txt)
+├── vite.config.ts                   # Konfigurasi bundler Vite (relative base './' + dev middleware write-config-js)
+├── doku.md                          # Dokumentasi teknis & changelog (file ini)
+├── doku.adsense.html                # Panduan teknis pemula Google AdSense, Menu 7, Hero AdBox, & strategi slot iklan
+├── doku.comment.setting.md          # Panduan aktivasi komentar pembaca, SEO Value Gate, & Cloudflare Turnstile
+├── doku.white.book.comment.md       # Arsip diskusi arsitektur & pertimbangan SEO/AdSense sistem komentar
+├── doku.install.md                  # Gerbang utama panduan instalasi & deploy
+├── doku.install.3.model.md          # Panduan instalasi ringkas 3 jalur arsitektur dalam satu berkas
+├── doku.install.github-pages.md     # Tutorial jalur Murni GitHub (GitHub Pages + GitHub Storage)
+├── doku.install.cloudflare-d1.md    # Tutorial jalur Cloudflare Stack Lengkap (Pages + Edge SSR + Worker + D1 + Custom Domain)
+└── doku.install.model-lain.md       # Tutorial 3 model instalasi kombinasi alternatif
 ```
 
 ---
@@ -83,14 +135,16 @@ ENC_V1:<base64_salt>:<base64_iv>:<base64_ciphertext>
 
 ---
 
-### B. Sistem 13 Palet Warna Adaptif & Logo Header CSS (`src/lib/palettes.ts`, `src/index.css`, `src/components/Navbar.tsx`)
+### B. Sistem 20 Palet Warna Adaptif, Studio Logo & Tipografi Baca (`src/lib/palettes.ts`, `src/lib/logoThemes.ts`, `src/lib/readingTypography.ts`)
 
 Setiap palet dapat dipakai dengan **dasar putih bersih (`BG Putih` / `light`)** maupun **dasar gelap (`BG Gelap` / `dark`)** langsung dari masing-masing kartu palet di tab **Tampilan & Config** maupun lewat `site.paletteMode` di `public/config.js`. Atribut `data-palette` dan class `.dark` pada `<html>` mengatur variabel CSS (`--ml-canvas`, `--ml-surface`, `--ml-accent`, `--ml-accent-hover`, `--ml-accent-text`, `--ml-cta-bg`, `--ml-logo-accent-1`, `--ml-logo-accent-2`):
 
-- **Logo Header CSS Murni (`site.logoStyle` & `site.logoSlogan`)**:
-  - **`auto` (Auto Mengikuti Tema Palet — Default)**: Otomatis memilih karakter tipografi, pseudo-elemen `::before / ::after`, border, dan 2 warna aksen utama palet: *Profesional & Modern* (wordmark geometris), *Geeky* (monospace `>_` + badge hijau fosfor), *Macho & 7 Edisi Iron Maiden* (tipografi tegas + split bar industrial/metalik dual-aksen), serta *Feminist & Youthful* (editorial dengan titik warna & garis gradien lembut).
-  - **Pilihan Manual**: `modern-tech` (*Modern Tech*), `terminal-badge` (*Terminal / Dev Badge*), `saas-gradient` (*Clean SaaS Gradient*), dan `editorial-minimalist` (*Editorial Minimalist*).
-  - **Slogan Opsional (`site.logoSlogan`)**: Ditampilkan tepat di bawah logo utama (`~0.7rem` muted kontras di BG Putih & BG Gelap) saat diisi, dan disembunyikan otomatis saat kosong.
+- **Studio Gaya Logo, Slogan & Font (`LogoCustomizer.tsx` / Menu 5)**:
+  - **9 Gaya Logo (`site.logoStyle`)**: `auto`, `modern-tech`, `monogram-emblem`, `editorial-split-rule`, `boxed-stamp`, `pill-soft-emblem`, `terminal-badge`, `saas-gradient`, dan `editorial-minimalist`.
+  - **6 Gaya Layout Slogan (`site.logoSloganLayout`)**: `stacked-below`, `inline-divider`, `inline-slash`, `kicker-above`, `accent-tag-inline`, dan `hidden`.
+  - **Kustomisasi Font & Wordmark**: `site.logoFont` (9 pilihan termasuk `auto`, `bricolage`, `outfit`, `fraunces`, `playfair`, `urbanist`, `condensed`, `jakarta`, `mono`), `site.logoSloganFont` (8 pilihan), dan `site.logoWordmarkMode` (`solid`, `dual-tone`, `editorial-mix`).
+- **4 Preset Tipografi Baca (`site.readingFontPreset`)**: `pelajar`, `mahasiswa`, `dewasa`, dan `manula` untuk menyesuaikan skala dan kenyamanan baca isi artikel.
+- **Generator Favicon `.ico` (`src/lib/faviconGenerator.ts` / Menu 4)**: Membuat dan mengunduh/mengunggah `favicon.ico` multi-resolusi langsung dari browser berdasarkan brand dan palet warna aktif.
 
 | Kategori | ID Palet | Nama & Karakter / Kode Warna |
 | :--- | :--- | :--- |
@@ -107,35 +161,53 @@ Setiap palet dapat dipakai dengan **dasar putih bersih (`BG Putih` / `light`)** 
 | Iron Maiden | `the-trooper` | **The Trooper** (`#C92127, #1B2D59, #5C7699, #D9E1E8, #EAB338, #3D291D, #D6BA96`) |
 | Iron Maiden | `final-frontier` | **The Final Frontier** (`#0B0E17, #1D3557, #2B6777, #70C1B3, #8A1C1C, #D92B2B, #D8E2DC`) |
 | Iron Maiden | `dance-of-death` | **Dance of Death** (`#0E0D12, #7A1922, #C84B63, #D9B6A3, #5A5C66, #D4D6DC, #9E7B4F`) |
+| Guns N' Roses | `appetite-for-destruction` | **Appetite for Destruction** (`#111113, #A31621, #D99B26, #4C4F5C, #E8E5DA, #7A1C24, #2B3A67`) |
+| Guns N' Roses | `use-your-illusion-i` | **Use Your Illusion I** (`#1A0D08, #D92B2B, #F5B81D, #F9E05E, #5C1A0B, #8C2F1B, #FFF6D6`) |
+| Guns N' Roses | `use-your-illusion-ii` | **Use Your Illusion II** (`#081426, #163C73, #2B6BB8, #63C0E8, #D6EBF5, #1B2436, #4A5B7C`) |
+| Klasik CMS | `wordpress` | **WordPress Classic Blue** (`#1D2327, #2271B1, #135E96, #72AEE6, #F0F0F1, #00A32A, #D63638`) |
+| Superman | `superman-1` | **Superman Classic (Metropolis)** (`#0B2154, #1446A0, #D91E2A, #FACC15, #E6F0FA, #1E293B, #991B1B`) |
+| Superman | `superman-2` | **Superman Man of Steel (Slate)** (`#0E1726, #1F3B6E, #9E1B24, #C8A238, #CBD5E1, #334155, #64748B`) |
+| Superman | `superman-3` | **Superman Silver Age (Sky & Crimson)** (`#0A2E5C, #0284C7, #E11D48, #FDE047, #F0F9FF, #1E3A8A, #FB7185`) |
 
 ---
 
-### C. Hero & Paginasi Frontpage (`src/components/NoteListView.tsx`)
+### C. Studio Hero Beranda, Banner Rotator & Paginasi (`HeroCustomizer.tsx`, `BannerRotatorDisplay.tsx`, `NoteListView.tsx`)
 
-- **3 Elemen Hero Beranda yang Dapat Dikustomisasi Live**:
-  1. **Baris Info Hero (`site.showHeroKicker` & `site.heroKicker`)**: Baris kecil di atas judul utama. Bila `heroKicker` kosong (`""`), menampilkan label mode penyimpanan & enkripsi otomatis; bila diisi, menampilkan teks kustom Anda secara *live*; dan bila `showHeroKicker: false` (lewat checkbox di **Editor Room → Tampilan & Config**), baris ini disembunyikan penuh.
-  2. **Judul Utama Beranda (`site.title`)**: Nama brand/judul besar `<h1>` di beranda.
-  3. **Subjudul Beranda (`site.description`)**: Deskripsi ringkas di bawah judul utama sekaligus *meta description* SEO default.
-- Jumlah catatan per halaman dikontrol oleh `site.notesPerPage` di `public/config.js` atau di menu **Tampilan & Config** Admin (pilihan `3`, `5`, `8`, `10`, `15`; bawaan `5`).
-- `NoteListView` secara otomatis me-reset halaman aktif kembali ke **Halaman 1** setiap kali kata kunci pencarian, filter tag, filter gembok, atau urutan diubah.
-- Navigasi halaman menyediakan tombol **Sebelumnya**, nomor halaman cerdas (`1`, `2`, `…`, `N`), **Berikutnya**, serta penghitung rentang catatan aktif.
+- **Elemen Hero Beranda yang Dapat Dikustomisasi Live**:
+  1. **Baris Info Hero (`site.showHeroKicker` & `site.heroKicker`)**: Baris kecil di atas judul utama. Bila `heroKicker` kosong (`""`), menampilkan label mode penyimpanan & enkripsi otomatis; bila diisi, menampilkan teks kustom Anda secara *live*; dan bila `showHeroKicker: false`, disembunyikan penuh.
+  2. **Judul Utama & Auto-Headline Quote (`HeroHeadingTag.tsx`, `heroAutoHeadline.ts`)**: Mendukung judul statis `site.title`, quote/headline otomatis dwibahasa sesuai palet & jam, plus rotasi gaya visual Hero (**40+ pilihan tipografi/tema Hero** serta mode **`rotate-hourly`** via `useHourlyHeroStyle.ts`).
+  3. **Subjudul & Sampul Hero (`HeroCoverGenerator.ts`, `frontpageCoverManager.ts`)**: Deskripsi beranda beserta preset sampul/poster Hero.
+- **10 Slot Banner Rotator (`BannerRotatorCustomizer.tsx` & `BannerRotatorDisplay.tsx` / Menu 9)**: Mendukung hingga **10 slot banner** pemberitahuan/promo dengan warna latar, teks, tautan, tombol, durasi tampil (hilang otomatis atau saat ditutup), serta rotasi kemunculan untuk pengunjung publik.
+- Jumlah catatan per halaman dikontrol oleh `site.notesPerPage` di `public/config.js`, D1 `site_config`, maupun Menu 4 di **Editor Room** (`3`, `5`, `8`, `10`, `15`; bawaan `5`). `NoteListView` mereset halaman aktif ke Halaman 1 setiap kali filter/pencarian berubah.
 
 ---
 
-### D. Pemisahan Segmen, Smart Paste, Auto-SEO & Kompresi WebP
+### D. Fitur Artikel, Editor Room, Edge SSR & Dual Storage
 
-- **Sanitasi & Pemisahan (`src/lib/markdown.ts`)**: `splitContentSegments()` memisahkan blok `:::locked:::` sebelum `marked.parse()` dan `DOMPurify.sanitize()` berjalan.
-- **Smart Paste (`src/lib/smartPaste.ts`)**: Deteksi otomatis format WhatsApp (`*bold*`, `_italic_`, `~strike~`, timestamp forward) dan pembersihan output LLM (`zero-width space`, label `Copy code`, penutup fence terpotong).
-- **Auto-SEO & Dwibahasa (`src/lib/seo.ts`, `src/lib/i18n.ts`)**: Editor dapat memilih bahasa seluruh situs antara **Bahasa Indonesia (`id-ID`, Default)** atau **English (`en-US`)** di **Editor Room → Tampilan & Config** maupun `site.language` pada `public/config.js`. Pilihan ini otomatis mengatur `<html lang="id|en">` (termasuk pre-paint di `index.html`), `<link rel="alternate" hreflang="id|en">` + `x-default` pada halaman publik terindeks (dihapus pada halaman `noindex`), `<meta property="og:locale" content="id_ID|en_US">`, skema **JSON-LD (`inLanguage`)**, seluruh navigasi/UI pembaca, serta ke-5 halaman legal Google AdSense (dengan `resolveLocalizedBoilerplate` yang hanya menukar teks bawaan tanpa menimpa kustomisasi manual).
-- **Kompresi WebP (`src/lib/imageCompressor.ts`)**: Mengecilkan gambar hingga lebar maksimal `1440px` dan ukuran `< 450 KB` di sisi klien menggunakan Canvas API.
-- **Dual Storage Adapter (`src/lib/storage/adapter.ts`)**: Mendukung Mode A (`GitHub Contents API`), Mode B (`Cloudflare D1 + Worker`), dan fallback penyimpanan browser lokal untuk pratinjau instan.
+- **Clean URLs & Routing (`src/App.tsx`, `src/lib/seo.ts`)**: Mendukung jalur bersih `/note/:slug`, `/tag/:tag`, `/guide`, `/seo`, `/tags`, `/about`, `/privacy`, `/terms`, `/disclaimer`, `/contact`, dan `/admin` — tetap menjaga kompatibilitas fallback query string lama (`?note=`, `?view=`, `?admin=1`, `?tag=`).
+- **Cloudflare Pages Edge SSR (`functions/[[path]].js`)**: Pada deploy Cloudflare Pages + D1, fungsi Edge Catch-All ini menyajikan status `200 OK` untuk seluruh route publik, menyuntikkan `<title>`, meta deskripsi, Open Graph (`og:image`, `og:updated_time`, `article:*`), Twitter Card, JSON-LD (`TechArticle`, `Comment`, `CollectionPage`, `ItemList`, `BreadcrumbList`), komentar yang disetujui (`#ssr-article-comments`), custom scripts, serta mem-proxy `/api/images/*`.
+- **Sanitasi, Widget Interaktif & Layout Artikel (`src/lib/markdown.ts`, `ArticleTocCard.tsx`, `InteractiveWidgetCard.tsx`, `readingTypography.ts`)**:
+  - `splitContentSegments()` memisahkan blok `:::locked:::` dan `:::widget{...}:::` sebelum `marked.parse()` dan `DOMPurify.sanitize()`.
+  - **Daftar Isi (TOC) Artikel** mendukung 3 posisi (`sidebar-right`, `sidebar-left`, `horizontal`) dan **Artikel Terkait Sebaris (`InlineRelatedNotesBox.tsx`)**.
+  - **Blok Widget Interaktif (`:::widget{...}:::`)** merender kalkulator, tabel, dan alat bantu interaktif di dalam artikel lengkap dengan fitur ekspor **`.xlsx` (OOXML murni tanpa pustaka eksternal)** serta preset siap pakai (`widgetPocPresets.ts`).
+  - **Aturan Visibilitas Granular (`articleVisibility.ts`)**: Memungkinkan kontrol tampil/sembunyi fitur (TOC, iklan, komentar, share bar, Shopee card, widget) per artikel maupun per tag (`tagVisibilityRules`).
+- **Komentar Pembaca + SEO Value Gate + Turnstile (`ArticleCommentsSection.tsx`, `CommentsAdminTab.tsx`, `worker.js`)**:
+  - Disaring oleh **SEO Value Gate** di sisi Worker untuk menolak basa-basi kosong, tautan/HTML, maupun kata sensitif AdSense sebelum menyentuh tabel `comments` di D1.
+  - Mendukung moderasi **Strict Pending**, balasan resmi admin, semat (*pin*), bekukan sementara, hapus spam massal, dan verifikasi anti-bot **Cloudflare Turnstile** (*lazy-load* saat tombol komentar diklik agar tidak membebani LCP).
+- **Shopee Affiliate Rotator & Bookmarklet (`ShopeeAffiliateCard.tsx`, `ShopeeRotatorPanel.tsx`, `ShopeeBookmarkletBuilder.tsx`)**: Menyematkan kartu produk afiliasi Shopee dengan rotasi slot terpusat dan bookmarklet pemetik data produk.
+- **Editor Room Terstruktur (`AdminFloatingMenu.tsx`, `AdminDashboard.tsx`, `NoteEditor.tsx`, `NoteImportPanel.tsx`, `PromptBuilderPanel.tsx`)**:
+  - **5 Menu Induk Adaptif Palet**: `Daftar Catatan`, `Tulis Baru / Edit Catatan`, `Statistik` (termasuk arsip harian `page_views_daily_archive` agar kuota pembacaan baris D1 tetap hemat), `Komentar`, dan `Tampilan & Config` — dilengkapi **Floating Menu** otomatis bersembunyi saat menggulir ke bawah.
+  - **Daftar Catatan Ringkas & Cepat**: Kolom pencarian instan ala beranda, filter status, tabel 2 kolom (`Judul & Slug` dengan lencana gembok di belakang judul + `Status`), dan audit massal **`Cek H1`**.
+  - **Alat Penulisan & Impor**: Smart Paste WhatsApp/LLM (`smartPaste.ts`), kompresi WebP `< 450 KB` (`imageCompressor.ts`), impor catatan massal (`NoteImportPanel.tsx`), dan **AI Prompt Builder** dwibahasa (`PromptBuilderPanel.tsx`).
+  - **Mode Tampilan & Config**: **Mode Beginner** (6 tab cepat) dan **Mode Advanced** (**12 Bagian**: 1. Layout Artikel, 2. Warna Tema, 3. Bahasa & Cloud Storage, 4. Teks Brand/Favicon/Header/Footer/Paginasi, 5. Gaya Logo/Slogan/Font, 6. Hero Beranda, 7. AdSense & Legal, 8. Custom Script, 9. Banner dan Shopee Rotator, 10. Repo/Worker & Password, 11. Sync D1 & Bootstrap `config.js`, 12. Hub Topik & SEO Tag).
+- **Auto-SEO & Dwibahasa (`src/lib/seo.ts`, `src/lib/i18n.ts`)**: Seluruh antarmuka pembaca, menu Editor Room, AI Prompt Builder, pesan validasi, `<html lang>`, `hreflang`, `og:locale`, JSON-LD (`inLanguage`), dan 5 halaman legal mendukung penuh **Bahasa Indonesia (`id-ID`)** dan **English (`en-US`)**.
 
-### E. Kepatuhan & Kesiapan Pengajuan Google AdSense (`src/lib/adsense.ts`, `LegalPagesView.tsx`, `AdSenseComplianceTab.tsx`)
+### E. Kepatuhan & Kesiapan Pengajuan Google AdSense (`src/lib/adsense.ts`, `LegalPagesView.tsx`, `AdSenseComplianceTab.tsx`, `HeroArticleAdBox.tsx`)
 
-- **5 Halaman Legal & Kepercayaan Wajib (`/?view=about|privacy|terms|disclaimer|contact`)**: Dibuat otomatis dari data situs dan pengelola, tertaut jelas pada footer publik, serta otomatis masuk ke `sitemap.xml` (baik statis maupun dinamis di `worker.js`). Halaman **Kebijakan Privasi** sudah menyertakan klausul cookie periklanan Google AdSense & tautan opt-out `adssettings.google.com`.
+- **5 Halaman Legal & Kepercayaan Wajib (`/about`, `/privacy`, `/terms`, `/disclaimer`, `/contact`)**: Dibuat otomatis dari data situs dan pengelola, tertaut jelas pada footer publik, serta otomatis masuk ke `sitemap.xml` (baik statis maupun dinamis di `worker.js`). Halaman **Kebijakan Privasi** sudah menyertakan klausul cookie periklanan Google AdSense & tautan opt-out `adssettings.google.com`.
 - **Injeksi Skrip Verifikasi Aman (`syncAdSenseHeadTags`)**: Menyuntikkan `<meta name="google-adsense-account">` dan skrip resmi `pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-...` **hanya** pada halaman publik yang boleh diindeks (otomatis dilepas di Editor Room dan catatan berstatus `draft`).
-- **Audit Kesiapan Riil & Isian Default Otomatis**: Tab **AdSense & Legal** di Editor Room memeriksa 7 prasyarat faktual (halaman legal, validitas email kontak, target jumlah artikel >= 12–15, rata-rata kedalaman kata publik >= 300 kata, cookie banner, domain kustom TLD, serta validitas Publisher ID / `ads.txt`) dan menyediakan formulir yang sudah terisi nilai default cerdas.
-- **Generator `ads.txt` & Worker Route**: Mendukung unduhan/salin/commit langsung `public/ads.txt` via GitHub API dan menyajikan `GET /ads.txt` secara dinamis di `worker.js` via `env.ADSENSE_PUBLISHER_ID`.
+- **Audit Kesiapan 7 Prasyarat & Slot Iklan Bertingkat**: Tab **7. AdSense & Legal** memeriksa 7 indikator kesiapan secara *real-time*, mengelola 3 slot iklan manual (`topArticle`, `midArticle`, `bottomArticle` dengan pengaman default OFF), serta menyediakan **Hero Promo & AdBox (`heroArticleAd`)** hingga 10 slot HTML custom maupun unit AdSense di area header artikel.
+- **Generator `ads.txt` & Worker Route**: Mendukung unduhan/salin/commit langsung `public/ads.txt` via GitHub API dan menyajikan `GET /ads.txt` secara dinamis di `worker.js` via `site_config` D1 atau `env.ADSENSE_PUBLISHER_ID`.
 
 ### F. Pemisahan Repo Open-Source vs Data Pribadi (2 Metode Aman)
 
@@ -174,7 +246,7 @@ Khusus pengguna **Mode B (Cloudflare D1 + Worker)**, seluruh pengaturan tampilan
 - **Bootstrap cukup sekali saja:** `public/config.js` di GitHub cukup berisi 6 baris minimal (`storageMode: "d1"` dan `d1.workerUrl`), atau cukup pasang Environment Variables `VITE_STORAGE_MODE=d1` & `VITE_D1_WORKER_URL` di Cloudflare Pages tanpa menyentuh `public/config.js`.
 - **Migrasi otomatis saat tabel kosong:** Saat admin D1 login pertama kali dengan `ADMIN_SECRET` dan tabel `site_config` D1 masih kosong, aplikasi otomatis menyalin konfigurasi aktif ke D1.
 - **Tanpa rebuild Cloudflare Pages / commit GitHub:** Semua perubahan di Editor Room langsung tersimpan ke D1 via `POST /api/config` dan langsung aktif untuk seluruh pengunjung global via `GET /api/config`.
-- **Bagian 8 Editor Room:** Menyediakan sakelar **Bootstrap Minimal D1 (Rekomendasi)** vs **Backup Lengkap** serta tombol 1-klik **Simpan Semua Config ke D1 Sekarang**.
+- **Bagian 11 Editor Room (`11. Sync D1 & Bootstrap config.js`):** Menyediakan sakelar **Bootstrap Minimal D1 (Rekomendasi)** vs **Backup Lengkap** serta tombol 1-klik **Simpan Semua Config ke D1 Sekarang**.
 
 #### 4. Alur yang Benar untuk Maintainer Open Source vs Pengguna yang Mem-Fork
 
@@ -188,11 +260,11 @@ Khusus pengguna **Mode B (Cloudflare D1 + Worker)**, seluruh pengaturan tampilan
 #### 5. Auto-Sync `public/config.js` di Dev Preview vs Panel `<> Code` IDE & Produksi
 
 - **Di Dev Preview Lokal (`npm run dev` / `vite.config.ts`):**
-  - Middleware khusus dev (`POST /__dev/write-config-js`, hanya aktif saat `apply: 'serve'` dan tidak ikut ter-build ke produksi) otomatis menulis isi kotak **8. Bootstrap / Salin ke `public/config.js`** secara atomik ke file `public/config.js` di disk setiap kali konfigurasi diubah dari GUI, saat tombol **Save Config** diklik, maupun saat halaman preview memuat *override* `localStorage` yang sudah ada.
-  - Di kotak 8 tersedia tombol **Tulis ke `public/config.js`** (mode dev) serta **Unduh `config.js`** dan **Salin `config.js`** (tersedia di semua mode).
+  - Middleware khusus dev (`POST /__dev/write-config-js`, hanya aktif saat `apply: 'serve'` dan tidak ikut ter-build ke produksi) otomatis menulis isi kotak **11. Sync D1 & Bootstrap config.js** secara atomik ke file `public/config.js` di disk setiap kali konfigurasi diubah dari GUI, saat tombol **Save Config** diklik, maupun saat halaman preview memuat *override* `localStorage` yang sudah ada.
+  - Di Bagian 11 tersedia tombol **Tulis ke `public/config.js`** (mode dev) serta **Unduh `config.js`** dan **Salin `config.js`** (tersedia di semua mode).
 - **Mengapa Panel `<> Code` (IDE Cloud) Bisa Terlihat Berbeda dengan GUI Preview:**
   - Pada IDE berbasis cloud (seperti **Google AI Studio Build**), panel **`<> Code`** dan *snapshot* ekspor kode membaca *snapshot* workspace cloud yang umumnya hanya diperbarui saat agen AI mengedit file atau saat berkas disunting langsung di tab **`<> Code`**—**bukan** saat aplikasi preview menulis ke disk container di latar belakang.
-  - **Solusi praktis sebelum deploy/commit:** di Mode B D1 Anda cukup memakai bootstrap minimal sekali saja; di Mode A gunakan tombol **Unduh `config.js`** atau **Salin `config.js`** dari kotak 8 bila ingin meng-*commit* versi lengkap ke GitHub.
+  - **Solusi praktis sebelum deploy/commit:** di Mode B D1 Anda cukup memakai bootstrap minimal sekali saja; di Mode A gunakan tombol **Unduh `config.js`** atau **Salin `config.js`** dari Bagian 11 bila ingin meng-*commit* versi lengkap ke GitHub.
 - **Di Produksi (GitHub Pages / Cloudflare Pages):**
   - Endpoint `/__dev/write-config-js` tidak ada di hasil build statis `dist/`. Pembaruan permanen dilakukan otomatis lewat **GitHub API commit** (Mode A saat login GitHub PAT) atau langsung ke tabel **`site_config` Cloudflare D1** (Mode B saat login `ADMIN_SECRET`).
 
@@ -202,6 +274,8 @@ Khusus pengguna **Mode B (Cloudflare D1 + Worker)**, seluruh pengaturan tampilan
 
 | Versi | Tanggal | Ringkasan Perubahan | File Terkait |
 | :--- | :--- | :--- | :--- |
+| `v1.9.0` | 2026-12-15 | Penyempurnaan menyeluruh **cakupan dwibahasa (`id-ID` / `en-US`)** di seluruh komponen antarmuka, menu Editor Room, `ShopeeRotatorPanel`, `CommentsAdminTab`, `heroAutoHeadline`, hingga seluruh teks awal, placeholder, label tema, dan hasil prompt di **AI Prompt Builder** (`PromptBuilderPanel.tsx`); menyatukan dokumentasi `doku*` agar selaras dengan skema 7 tabel D1, 12 menu Advanced, Edge SSR, dan fitur terbaru. | `src/components/PromptBuilderPanel.tsx`, `src/components/AdminDashboard.tsx`, `src/components/CommentsAdminTab.tsx`, `src/components/ShopeeRotatorPanel.tsx`, `src/lib/heroAutoHeadline.ts`, `src/components/NoteListView.tsx`, `doku.md`, `doku.adsense.html`, `doku.comment.setting.md`, `doku.install*.md` |
+| `v1.8.0` | 2026-12-13 | Ekspansi fitur penerbitan, monetisasi, Edge SSR & Editor Room: **Cloudflare Pages Edge SSR** (`functions/[[path]].js`), **Clean URLs** (`/note/:slug`, `/tag/:tag`, `/about`, dll.), sistem **Komentar Pembaca + SEO Value Gate + Cloudflare Turnstile** (tabel `comments` di `schema.sql` & tab `CommentsAdminTab`), **Arsip Statistik Harian** (`page_views_daily_archive` + `statsAggregates.ts`), **20 Palet Warna** (tambahan *Guns N' Roses*, *WordPress*, *Superman 1–3*), **Studio Gaya Logo/Slogan/Font** (`LogoCustomizer`), **40+ Gaya Hero + `rotate-hourly` + Auto-Headline**, **Banner Rotator (10 slot)**, **Hero Promo & AdBox (10 slot custom + AdSense)**, **Shopee Affiliate Rotator & Bookmarklet**, **Custom Script (Menu 8)**, **Daftar Isi Artikel (`ArticleTocCard`) + Artikel Terkait Sebaris + Widget Interaktif `:::widget{...}:::` + `.xlsx` OOXML**, **4 Preset Tipografi Baca**, **Generator Favicon `.ico`**, **5 Menu Induk mengambang (`AdminFloatingMenu`)**, **Pencarian & Tabel Ringkas Daftar Catatan + Audit `Cek H1`**, **Batch Importer**, serta **Mode Beginner (6 Tab) & Mode Advanced (12 Bagian)**. | `functions/[[path]].js`, `schema.sql`, `worker.js`, `src/App.tsx`, `src/types/note.ts`, `src/components/AdminFloatingMenu.tsx`, `src/components/AdminDashboard.tsx`, `src/components/ArticleCommentsSection.tsx`, `src/components/CommentsAdminTab.tsx`, `src/components/HeroArticleAdBox.tsx`, `src/components/BannerRotatorCustomizer.tsx`, `src/components/ShopeeRotatorPanel.tsx`, `src/components/InteractiveWidgetCard.tsx`, `src/components/ArticleTocCard.tsx`, `src/components/LogoCustomizer.tsx`, `src/components/HeroCustomizer.tsx`, `src/components/CustomSnippetsTab.tsx`, `src/components/PromptBuilderPanel.tsx`, `src/lib/*` |
 | `v1.7.0` | 2026-12-10 | Memindahkan pengelolaan konfigurasi Mode B (**Cloudflare D1**) secara penuh ke tabel `site_config` agar tidak bergantung pada commit ulang `public/config.js` ke GitHub: melengkapi sanitasi `worker.js` (`logoFont`, `logoSloganLayout`, `logoSloganFont`, `logoWordmarkMode`, dan 10 slot `bannerRotator`), membaca cache D1 (`devlog_remote_config_cache`) di skrip pre-hydration `index.html` anti-FOUC, mendukung env var opsional `VITE_STORAGE_MODE` & `VITE_D1_WORKER_URL`, migrasi otomatis ke D1 saat `site_config` kosong, serta opsi **Bootstrap Minimal D1** + tombol **Simpan Semua Config ke D1 Sekarang** di Editor Room (beserta 20 tema Hero baru). | `worker.js`, `index.html`, `src/lib/config.ts`, `src/App.tsx`, `src/components/AdminDashboard.tsx`, `src/components/AdSenseComplianceTab.tsx`, `.env.example`, `doku.md`, `doku.install.md`, `doku.install.cloudflare-d1.md`, `doku.install.model-lain.md` |
 | `v1.6.3` | 2026-12-10 | Menambahkan **auto-sync `public/config.js`** di mode dev (`POST /__dev/write-config-js` atomik di `vite.config.ts`, `syncWorkspaceConfigJs()` di `src/lib/config.ts`, sinkronisasi otomatis override `localStorage` di `App.tsx`, tombol **Tulis ke `public/config.js`** & **Unduh `config.js`** di kotak 7), tombol aksi kontekstual pada sticky header Editor Room (`Navbar.tsx`), serta dokumentasi lengkap perlakuan `public/config.js` pada repo *fork* & IDE cloud. | `vite.config.ts`, `src/lib/config.ts`, `src/App.tsx`, `src/components/AdminDashboard.tsx`, `src/components/Navbar.tsx`, `src/components/NoteEditor.tsx`, `doku.md`, `doku.install.md`, `doku.install.github-pages.md`, `doku.install.cloudflare-d1.md` |
 | `v1.6.2` | 2026-12-08 | Menambahkan **menu shortcut navigasi cepat di bagian atas dan bawah** tab **Tampilan & Config** (`AdminDashboard.tsx`) untuk melompat langsung ke masing-masing bagian pengaturan (*1. Palet Warna, 2. Bahasa & Mode, 3. Brand & Logo, 4. Hero & Footer, 5. Repo & Password, 6. Salin config.js*) serta tombol **Atas / Bawah** dengan *smooth scroll* dan offset header (`scroll-mt-24`). | `src/components/AdminDashboard.tsx`, `doku.md`, `doku.install.md` |
