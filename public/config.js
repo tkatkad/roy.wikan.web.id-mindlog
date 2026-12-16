@@ -261,6 +261,7 @@ window.DEVLOG_CONFIG = {
       "displayMode": "auto",
       "showTransparencyLabel": true,
       "defaultTransparencyLabel": "Tautan Afiliasi",
+      "defaultCtaLabel": "Cek Harga di Shopee",
       "autoMarkEmptyTagAsFallbackGlobal": true,
       "fallbackToAllWhenNoTagMatch": true,
       "stripTrackingQueryParams": true,

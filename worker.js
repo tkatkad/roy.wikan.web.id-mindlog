@@ -1289,7 +1289,7 @@ function sanitizeShopeeRotatorPayload(raw) {
     const description = str(it.description, 400).trim();
     const imageUrl = safeImgUrl(it.imageUrl);
     const targetTags = normalizeTags(it.targetTags, 25);
-    const ctaLabel = str(it.ctaLabel, 80).trim() || 'Cek Harga di Shopee';
+    const ctaLabel = str(it.ctaLabel, 80).trim();
     const badge = str(it.badge, 32).trim();
     const isFallbackGlobal =
       typeof it.isFallbackGlobal === 'boolean'
@@ -1325,6 +1325,8 @@ function sanitizeShopeeRotatorPayload(raw) {
     showTransparencyLabel: raw.showTransparencyLabel !== false,
     defaultTransparencyLabel:
       str(raw.defaultTransparencyLabel, 40).trim() || 'Tautan Afiliasi',
+    defaultCtaLabel:
+      str(raw.defaultCtaLabel, 80).trim() || 'Cek Harga di Shopee',
     autoMarkEmptyTagAsFallbackGlobal,
     fallbackToAllWhenNoTagMatch: Boolean(raw.fallbackToAllWhenNoTagMatch),
     stripTrackingQueryParams: raw.stripTrackingQueryParams !== false,
@@ -1368,7 +1370,7 @@ async function ensureShopeeProductsTable(env, { force = false } = {}) {
              description TEXT NOT NULL DEFAULT '',
              image_url TEXT NOT NULL DEFAULT '',
              target_tags_json TEXT NOT NULL DEFAULT '[]',
-             cta_label TEXT NOT NULL DEFAULT 'Cek Harga di Shopee',
+             cta_label TEXT NOT NULL DEFAULT '',
              badge TEXT NOT NULL DEFAULT '',
              is_fallback_global INTEGER NOT NULL DEFAULT 0,
              created_at TEXT NOT NULL,
@@ -1499,7 +1501,7 @@ function sanitizeShopeeProductItemWorker(raw, idx = 0, options = {}) {
       .trim()
       .replace(/[^a-zA-Z0-9_-]/g, '') ||
     `shp-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
-  const ctaLabel = str(raw.ctaLabel, 80).trim() || 'Cek Harga di Shopee';
+  const ctaLabel = str(raw.ctaLabel, 80).trim();
   const badge = str(raw.badge, 32).trim();
   const isFallbackGlobal =
     typeof raw.isFallbackGlobal === 'boolean'
@@ -1539,7 +1541,7 @@ function mapShopeeProductRowToItem(row, fallbackOrder = 0) {
     description: String(row.description || ''),
     imageUrl: String(row.image_url || ''),
     targetTags,
-    ctaLabel: String(row.cta_label || 'Cek Harga di Shopee'),
+    ctaLabel: row.cta_label !== undefined && row.cta_label !== null ? String(row.cta_label).trim() : '',
     ...(badge ? { badge } : {}),
     isFallbackGlobal: Number(row.is_fallback_global) === 1,
   };
@@ -1808,7 +1810,7 @@ async function batchInsertShopeeProducts(env, rows) {
         r.description || '',
         r.imageUrl || '',
         JSON.stringify(r.targetTags || []),
-        r.ctaLabel || 'Cek Harga di Shopee',
+        r.ctaLabel || '',
         r.badge || '',
         r.isFallbackGlobal ? 1 : 0,
         r.createdAt,

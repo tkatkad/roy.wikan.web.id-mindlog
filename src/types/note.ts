@@ -123,6 +123,7 @@ export interface ShopeeRotatorConfig {
   displayMode: ShopeeRotatorDisplayMode;
   showTransparencyLabel: boolean;
   defaultTransparencyLabel: string;
+  defaultCtaLabel: string;
   autoMarkEmptyTagAsFallbackGlobal: boolean;
   fallbackToAllWhenNoTagMatch: boolean;
   stripTrackingQueryParams: boolean;
