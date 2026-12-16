@@ -15,6 +15,7 @@ import { DEFAULT_SHOPEE_CTA_EN, DEFAULT_SHOPEE_CTA_ID } from '../lib/shopeeAffil
 interface ShopeeBookmarkletBuilderProps {
   en?: boolean;
   stripTrackingQueryParams?: boolean;
+  defaultCtaLabel?: string;
 }
 
 export function buildShopeeCollectorScript(options: {
@@ -274,13 +275,12 @@ export function buildShopeeCollectorScript(options: {
 export function ShopeeBookmarkletBuilder({
   en = false,
   stripTrackingQueryParams = true,
+  defaultCtaLabel,
 }: ShopeeBookmarkletBuilderProps) {
   const [open, setOpen] = useState(true);
   const [autoKeywordsFromTitle, setAutoKeywordsFromTitle] = useState(true);
   const [defaultTags, setDefaultTags] = useState('');
-  const [defaultCta, setDefaultCta] = useState(
-    en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID
-  );
+  const [defaultCta, setDefaultCta] = useState('');
   const [defaultBadge, setDefaultBadge] = useState('');
   const [copiedMode, setCopiedMode] = useState<'bookmarklet' | 'console' | null>(null);
   const [dragHint, setDragHint] = useState(false);
@@ -291,7 +291,7 @@ export function ShopeeBookmarkletBuilder({
     () =>
       buildShopeeCollectorScript({
         tags: defaultTags,
-        cta: defaultCta || (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID),
+        cta: defaultCta.trim(),
         badge: defaultBadge,
         autoKw: autoKeywordsFromTitle,
         strip: stripTrackingQueryParams,
@@ -406,14 +406,17 @@ export function ShopeeBookmarkletBuilder({
                 htmlFor="bm-default-cta"
                 className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200 mb-1"
               >
-                {en ? 'Preset teks_cta' : 'Preset teks_cta (Kolom 6)'}
+                {en ? 'Preset teks_cta (blank = global)' : 'Preset teks_cta (kosong = global)'}
               </label>
               <input
                 id="bm-default-cta"
                 type="text"
                 value={defaultCta}
                 onChange={(e) => setDefaultCta(e.target.value)}
-                placeholder={en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID}
+                placeholder={
+                  defaultCtaLabel?.trim() ||
+                  (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID)
+                }
                 className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>

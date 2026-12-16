@@ -675,7 +675,9 @@ export function NoteEditor({
         : 'Tambahkan produk di Menu 9 (Shopee Affiliate) agar bisa dipilih langsung di sini.',
       imageUrl: '',
       targetTags: tags.slice(0, 3),
-      ctaLabel: en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID,
+      ctaLabel:
+        normalizedShopeeRotator.defaultCtaLabel ||
+        (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID),
       badge: '',
       isFallbackGlobal: true,
     };
@@ -1543,7 +1545,11 @@ export function NoteEditor({
       const base = explicitMatch || resolvePreviewShopeeProduct(b.id);
       const usedFallbackProduct = Boolean(b.id && b.id !== 'auto' && !explicitMatch);
       const resolvedTitle = b.title || base.title;
-      const resolvedCta = b.cta || base.ctaLabel;
+      const resolvedCta =
+        b.cta ||
+        base.ctaLabel ||
+        normalizedShopeeRotator.defaultCtaLabel ||
+        (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID);
       const hookSummary = b.hook
         ? b.hook.length > 56
           ? `${b.hook.slice(0, 55).trimEnd()}…`
@@ -3688,6 +3694,7 @@ export function NoteEditor({
                   onChange={(e) => setShopeeBlockCta(e.target.value)}
                   placeholder={
                     selectedShopeeBaseProduct.ctaLabel ||
+                    normalizedShopeeRotator.defaultCtaLabel ||
                     (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID)
                   }
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
@@ -3696,6 +3703,7 @@ export function NoteEditor({
                   {en ? 'Smart default when empty:' : 'Default aman jika kosong:'}{' '}
                   <span className="font-medium text-slate-700 dark:text-slate-300">
                     {selectedShopeeBaseProduct.ctaLabel ||
+                      normalizedShopeeRotator.defaultCtaLabel ||
                       (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID)}
                   </span>
                 </p>

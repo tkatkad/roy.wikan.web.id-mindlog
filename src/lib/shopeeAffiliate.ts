@@ -240,6 +240,7 @@ export function createDefaultShopeeRotatorConfig(
     displayMode: 'auto',
     showTransparencyLabel: true,
     defaultTransparencyLabel: DEFAULT_SHOPEE_TRANSPARENCY_ID,
+    defaultCtaLabel: DEFAULT_SHOPEE_CTA_ID,
     autoMarkEmptyTagAsFallbackGlobal: true,
     fallbackToAllWhenNoTagMatch: false,
     stripTrackingQueryParams: true,
@@ -723,7 +724,7 @@ export function normalizeShopeeProductItem(
   const description = String(src.description ?? '').trim().slice(0, 400);
   const imageUrl = normalizeSafeImageUrl(src.imageUrl);
   const targetTags = normalizeTagList(src.targetTags);
-  const ctaLabel = String(src.ctaLabel ?? '').trim().slice(0, 80) || DEFAULT_SHOPEE_CTA_ID;
+  const ctaLabel = String(src.ctaLabel ?? '').trim().slice(0, 80);
   const badge = String(src.badge ?? '').trim().slice(0, 32);
   const id =
     String(src.id ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || makeItemId(idx);
@@ -819,6 +820,9 @@ export function normalizeShopeeRotatorConfig(
     defaultTransparencyLabel:
       String(raw.defaultTransparencyLabel ?? '').trim().slice(0, 40) ||
       defaults.defaultTransparencyLabel,
+    defaultCtaLabel:
+      String(raw.defaultCtaLabel ?? '').trim().slice(0, 80) ||
+      defaults.defaultCtaLabel,
     autoMarkEmptyTagAsFallbackGlobal: autoMarkEmpty,
     fallbackToAllWhenNoTagMatch: Boolean(raw.fallbackToAllWhenNoTagMatch),
     stripTrackingQueryParams: stripTracking,
@@ -902,8 +906,7 @@ export function parseShopeeBulkInput(
   const stripTracking = options?.stripTrackingQueryParams !== false;
   const autoMarkFallback = options?.autoMarkEmptyTagAsFallbackGlobal !== false;
   const en = Boolean(options?.en);
-  const defaultCta =
-    options?.defaultCtaLabel?.trim() || (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID);
+  const defaultCta = options?.defaultCtaLabel?.trim().slice(0, 80) || '';
   const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
 
   const items: ShopeeProductItem[] = [];
@@ -1023,7 +1026,7 @@ export function exportShopeeItemsToPipeText(items: ShopeeProductItem[]): string 
         cleanPipe(item.description),
         cleanPipe(item.imageUrl),
         item.targetTags.join(', '),
-        cleanPipe(item.ctaLabel || DEFAULT_SHOPEE_CTA_ID),
+        cleanPipe(item.ctaLabel || ''),
         cleanPipe(item.badge || ''),
         item.isFallbackGlobal ? 'fallback' : '',
       ];

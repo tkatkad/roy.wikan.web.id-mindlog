@@ -111,6 +111,7 @@ export function ShopeeRotatorPanel({
   const [itemPage, setItemPage] = useState(1);
   const [articleSearch, setArticleSearch] = useState('');
   const [subIdPrefixInput, setSubIdPrefixInput] = useState(rotator.subIdPrefix);
+  const [defaultCtaInput, setDefaultCtaInput] = useState(rotator.defaultCtaLabel);
   const [minWordsInput, setMinWordsInput] = useState(String(rotator.minPublicWords));
   const [auditFilter, setAuditFilter] = useState<'above-threshold' | 'all'>('above-threshold');
   const [excludedTagsInput, setExcludedTagsInput] = useState(
@@ -160,6 +161,10 @@ export function ShopeeRotatorPanel({
   useEffect(() => {
     setSubIdPrefixInput(rotator.subIdPrefix);
   }, [rotator.subIdPrefix]);
+
+  useEffect(() => {
+    setDefaultCtaInput(rotator.defaultCtaLabel);
+  }, [rotator.defaultCtaLabel]);
 
   useEffect(() => {
     setMinWordsInput(String(rotator.minPublicWords));
@@ -478,7 +483,7 @@ export function ShopeeRotatorPanel({
       description: '',
       imageUrl: '',
       targetTags: [],
-      ctaLabel: en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID,
+      ctaLabel: '',
       isFallbackGlobal: rotator.autoMarkEmptyTagAsFallbackGlobal,
     };
 
@@ -731,7 +736,7 @@ export function ShopeeRotatorPanel({
         : 'Tempel daftar produk format pipa (|) di bawah dan blog otomatis membungkusnya ke link an_redir beserta sub_id artikel.',
       imageUrl: '',
       targetTags: ['produktivitas'],
-      ctaLabel: en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID,
+      ctaLabel: '',
       badge: '',
       isFallbackGlobal: true,
     };
@@ -1227,6 +1232,90 @@ export function ShopeeRotatorPanel({
             </label>
           </div>
         </div>
+
+        {/* Site-Wide Default teks_cta (Global Fallback) */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3 border-t border-orange-200/70 dark:border-orange-900/40 items-start">
+          <div className="md:col-span-5 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="shopee-default-cta-label"
+                className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+              >
+                {en
+                  ? 'Site-Wide Default CTA (teks_cta Fallback)'
+                  : 'Default Teks CTA Global (Fallback teks_cta)'}
+              </label>
+              <span className="text-[10px] font-mono text-slate-400">
+                {defaultCtaInput.length}/80
+              </span>
+            </div>
+            <input
+              id="shopee-default-cta-label"
+              type="text"
+              maxLength={80}
+              value={defaultCtaInput}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDefaultCtaInput(v);
+                if (v.trim()) {
+                  updateRotator({ defaultCtaLabel: v.trim() });
+                }
+              }}
+              onBlur={() => {
+                const next =
+                  defaultCtaInput.trim().slice(0, 80) ||
+                  (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID);
+                setDefaultCtaInput(next);
+                updateRotator({ defaultCtaLabel: next }, true);
+              }}
+              placeholder={en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID}
+              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div className="md:col-span-7 space-y-1.5">
+            <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+              {en ? 'Quick CTA Presets & Fallback Rule' : 'Preset Cepat & Aturan Fallback'}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(en
+                ? [
+                    'Check Price on Shopee',
+                    'See Deal on Shopee',
+                    'Buy Now on Shopee',
+                    'View Promo on Shopee',
+                  ]
+                : [
+                    'Cek Harga di Shopee',
+                    'Lihat Promo Shopee',
+                    'Beli di Shopee',
+                    'Cek Diskon Hari Ini',
+                  ]
+              ).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setDefaultCtaInput(preset);
+                    updateRotator({ defaultCtaLabel: preset }, true);
+                  }}
+                  className={`px-2 py-1 text-[10px] font-semibold rounded-md border transition-colors ${
+                    rotator.defaultCtaLabel === preset
+                      ? 'border-orange-500 bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              {en
+                ? 'Used automatically by all Shopee product cards & :::sh::: blocks whenever an item leaves teks_cta blank.'
+                : 'Otomatis dipakai oleh semua kartu produk Shopee & blok :::sh::: saat kolom teks_cta produk dikosongkan.'}
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* 2. LIVE PREVIEW & SIMULATOR SKOR MATCHING (AMBANG >= 65) */}
@@ -1612,8 +1701,8 @@ export function ShopeeRotatorPanel({
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
               {en
-                ? '7 Columns: url_shopee (required: shopee.co.id / s.shopee.co.id / shope.ee) | judul (required) | deskripsi_singkat | url_gambar (optional, empty = Link Callout) | tag_target (comma-separated) | teks_cta (default: Check Price on Shopee) | label_badge (optional)'
-                : 'Urutan 7 Kolom: url_shopee (wajib: shopee.co.id / s.shopee.co.id / shope.ee) | judul (wajib) | deskripsi_singkat | url_gambar (opsional, kosong = Link Callout) | tag_target (pisah koma) | teks_cta (default: Cek Harga di Shopee) | label_badge (opsional)'}
+                ? `7 Columns: url_shopee (required: shopee.co.id / s.shopee.co.id / shope.ee) | judul (required) | deskripsi_singkat | url_gambar (optional, empty = Link Callout) | tag_target (comma-separated) | teks_cta (optional, blank = global: ${rotator.defaultCtaLabel}) | label_badge (optional)`
+                : `Urutan 7 Kolom: url_shopee (wajib: shopee.co.id / s.shopee.co.id / shope.ee) | judul (wajib) | deskripsi_singkat | url_gambar (opsional, kosong = Link Callout) | tag_target (pisah koma) | teks_cta (opsional, kosong = global: ${rotator.defaultCtaLabel}) | label_badge (opsional)`}
             </p>
           </div>
 
@@ -1649,6 +1738,7 @@ export function ShopeeRotatorPanel({
         <ShopeeBookmarkletBuilder
           en={en}
           stripTrackingQueryParams={rotator.stripTrackingQueryParams}
+          defaultCtaLabel={rotator.defaultCtaLabel}
         />
 
         <textarea
@@ -2029,7 +2119,9 @@ export function ShopeeRotatorPanel({
                     </div>
                     <div className="md:col-span-4">
                       <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                        {en ? 'CTA Label (teks_cta)' : 'Teks CTA (teks_cta)'}
+                        {en
+                          ? 'CTA Label (teks_cta, blank = global)'
+                          : 'Teks CTA (teks_cta, kosong = global)'}
                       </label>
                       <input
                         type="text"
@@ -2038,7 +2130,7 @@ export function ShopeeRotatorPanel({
                           handleUpdateItem(item.id, { ctaLabel: e.target.value })
                         }
                         onBlur={handleBlurCommit}
-                        placeholder={en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID}
+                        placeholder={rotator.defaultCtaLabel}
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900"
                       />
                     </div>

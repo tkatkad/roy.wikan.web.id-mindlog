@@ -68,7 +68,9 @@ export function ShopeeAffiliateCard({
     (en ? DEFAULT_SHOPEE_TRANSPARENCY_EN : DEFAULT_SHOPEE_TRANSPARENCY_ID);
 
   const ctaText =
-    item.ctaLabel?.trim() || (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID);
+    item.ctaLabel?.trim() ||
+    rotator.defaultCtaLabel?.trim() ||
+    (en ? DEFAULT_SHOPEE_CTA_EN : DEFAULT_SHOPEE_CTA_ID);
   const trimmedHook = hookText?.trim() || '';
 
   if (resolvedMode === 'link') {
